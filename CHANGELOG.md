@@ -1,6 +1,78 @@
 CPC4MEGA65 Changelog
 ====================
 
+Version 1.2 (build M5102)
+-------------------------
+
+**The MEGA65's internal floppy drive is now a real-time CPC drive.**
+
+### The drive, sector by sector
+
+Up to 1.0.1 the internal drive worked through a copy in memory: `Read disk
+now` read all 40 tracks (about 26 seconds), the CPC used that image, and
+changed tracks were written back afterwards, by hand or automatically. All of
+that is gone.
+
+Now the emulated uPD765 asks the physical drive for each sector, by its ID,
+when the CPC asks for it, and the command waits until that sector has really
+been read or written - as on a real CPC. In practice:
+
+- Put a disk in and `CAT` it. There is no pre-read.
+- `SAVE` writes to the disk straight away. Nothing is pending, so there is no
+  write-back and no "do not eject yet" state.
+- Formatting from the CPC itself, with a CPC formatting program, works on
+  the physical disk.
+- Write protection and an empty drive reach the CPC as they would from a real
+  drive, and AMSDOS shows its own messages.
+
+The model is the z486 core's. The uPD765's command logic is the MiSTer one,
+with the changes listed in `doc/m2m/exceptions.md`. The data separator and
+the MFM writer are new (`fdc_phys`, `fdd_mfm_rx`, `fdd_mfm_tx`), with GHDL and
+xsim testbenches in `CORE/sim/`. One of them runs the real `u765.sv` against
+a model of the drive, driven by a Z80 that sends commands the way AMSDOS does.
+
+### Menu
+
+- `Read disk now`, `WRITE BACK TO DISK !!` and `Auto write-back` are gone:
+  there is nothing to read in advance or write back.
+- `FORMAT WHOLE DISK !!` stays, and is now done through the same controller
+  path the CPC uses.
+- `COPY IMAGE TO DISK !!` stays, rewritten. It formats each track with the
+  image's own sector IDs and writes its 512-byte sectors, deleted ones as
+  deleted. It no longer reproduces copy protection - see "Known limits".
+- `Dump diagnostics` is gone. It dumped the state of the old machinery.
+- The version is shown at the bottom of the menu.
+
+### Drive LED
+
+Red while the CPC is using a disk, yellow while the physical drive is only
+spinning, white while `FORMAT` or `COPY` writes, and a green, amber or red
+flash when they finish. The steady amber of "tracks waiting to be written" no
+longer exists.
+
+### Also in this version
+
+- The 1.0.1 RAM fix (128 KB, not 192) is included.
+- The settings file has a new size because the menu changed: **use the
+  `m2mcfg` that comes with this release.** With an old one the core starts
+  with default settings and does not save them.
+- MiSTer2MEGA65 parts: the QNICE submodule moves to `5ccb507` (FAT32 fixes),
+  and the HyperRAM placement constraint from M2M's development branch is added
+  for R3 and R6. Both are documented in `doc/m2m/exceptions.md`.
+- The build scripts no longer contain absolute paths. `build_core_r3.tcl`
+  selects the board and runs `build_core.tcl`, instead of being a copy of it.
+
+### Known limits
+
+- **`COPY` does not reproduce copy protection.** Sectors that are not 512
+  bytes are left formatted but empty, and sectors that the image records with a
+  data error or without a data field are not written. Version 1.0's copier
+  did more here, but it was part of the in-memory design that this version
+  replaces. A flux-level copier is on the roadmap.
+- Hardware testing has been done with standard AMSDOS disks, on an R6. The
+  R3 build comes from the same sources but has not been tried on an R3 yet.
+- HDMI still runs at exactly 50.000 Hz against the CPC's 50.08 Hz.
+
 Version 1.0.1 (build M4062)
 ---------------------------
 

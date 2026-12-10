@@ -19,39 +19,28 @@ Done
 - **Milestone 4 - The MEGA65's internal 3.5" floppy drive as a real CPC
   drive.** MFM data separator, track formatter, whole-disk copier from a
   `.DSK` image, and per-track write-back, manual and automatic. Verified
-  against a real CPC 6128 in both directions.
+  against a real CPC 6128 in both directions. (Version 1.0.)
+- **Milestone 5 - The drive in real time.** The `u765` asks the physical
+  drive for each sector when the CPC needs it, and waits until it has been
+  read or written, following the z486 core's model. The 26-second pre-read,
+  the in-memory copy, the write-back and the dirty-track map are gone; so
+  is the planned "automatic read on insertion", which no longer has anything
+  to do. (Version 1.2.)
 
 Next
 ----
 
+### Video
+
+- **50.08 Hz on HDMI.** The CPC runs at its authentic 50.08 Hz and the HDMI
+  output at exactly 50.000 Hz, so a frame is dropped every 12.5 seconds.
+
 ### Storage
 
-- **Automatic read when a disk is inserted.** Today you tick `Read disk now`.
-  The drive can already tell us a disk changed; this is the first thing on
-  the list after the prerelease because it removes the one step a user should
-  never have had to take.
-
-- **Milestone 5 - Serve tracks straight from the disk. Targeted at version
-  1.5.** This is the big one, and what justifies it on its own is simple:
-  **the 26-second pre-read goes away.**
-
-  Today you tick `Read disk now`, the core reads all 40 tracks into an image
-  in memory, and the CPC uses that image. Reading on demand instead - the
-  drive answers the CPC as the sectors pass under the head - removes the
-  pre-read, and with it the whole scaffolding that exists only because there
-  is a copy in RAM: the write-back of modified tracks, the dirty-track map,
-  and the automatic read on insertion.
-
-  It turns out this is less work than it sounds. The `u765` in the MiSTer
-  core is **already a rotational controller** - it times a byte every 32 µs,
-  models a 205 ms revolution, and waits for the requested sector to come
-  round - whose backend happens to be an image. So the command state machine,
-  which is the expensive part, stays; what changes is where the sector list,
-  the rotational position and the bytes come from.
-
-  Copying protected originals is an *extension* of this, not its reason: once
-  the flux is what we read and write, a disk is copied as it is rather than
-  as a controller described it.
+- **Copying protected originals.** `COPY IMAGE TO DISK` writes 512-byte
+  sectors and nothing more. An image only records what a controller
+  *returned*, so protected disks need a copier that works on the flux, which
+  reads and writes a disk as it is.
 
 - **Milestone 6 - Tape (`.CDT`) and snapshots (`.SNA`).** The MiSTer core
   already carries `tzxplayer.vhd`. Snapshots pair naturally with tape because
@@ -75,10 +64,6 @@ Next
   Designed and deliberately postponed: the LED already answers "did it work?",
   and adding a second channel that says the same thing is not worth the
   risk to a subsystem that is finally stable.
-- **Remove `Dump telemetry` from the menu for version 1.0.** The mechanism
-  stays - it is the only way to diagnose a user's disk problem remotely, and
-  it has already earned its keep several times - but it overwrites the
-  mounted image and has no business in an end user's menu.
 
 Deliberately not planned
 ------------------------

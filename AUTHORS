@@ -15,7 +15,8 @@ CPC4MEGA65 / CoreCPC:
   the MiSTer2MEGA65 framework and built on the MiSTer-devel Amstrad_MiSTer
   core. The MEGA65-specific work in this repository - the integration
   with MiSTer2MEGA65, the real 3.5" floppy drive subsystem (MFM
-  data separator, track formatter, disk copier and write-back) and the
+  data separator and writer, the sector-by-sector link between the
+  u765 and the physical drive, formatter and disk copier) and the
   rest of the MEGA65 port - was done by Jose Daniel Fernandez Santos
   (dfsantos), with the assistance of Claude Code (Anthropic) as an AI
   pair-programming tool throughout the design, debugging and

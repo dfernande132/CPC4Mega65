@@ -1,10 +1,9 @@
-CPC4MEGA65 - Manual for the test build (M4056)
-==============================================
+CPC4MEGA65 - The internal floppy drive (version 1.2)
+====================================================
 
 An Amstrad CPC 6128 for the MEGA65. This manual covers the **internal floppy
-drive**, which is what this build is about. Everything else (video, sound,
-keyboard, joystick, `.DSK` images from the SD card) behaves like any other
-MiSTer2MEGA65 core.
+drive**. Everything else (video, sound, keyboard, joystick, `.DSK` images from
+the SD card) behaves like any other MiSTer2MEGA65 core.
 
 
 1. Installing
@@ -27,9 +26,10 @@ MiSTer2MEGA65 core.
    file it could not find and stops - so if you get that screen, read the
    filename on it rather than guessing.
 
-4. Copy the `m2mcfg` file into the same folder. That is where your settings
-   are stored; without it nothing you change in the menu survives a power
-   cycle.
+4. Copy the `m2mcfg` file **that comes with this version** into the same
+   folder. That is where your settings are stored. The menu changed in 1.2,
+   so the file from 1.0 or 1.0.1 does not fit: with it, the core starts with
+   default settings and does not save anything.
 
 Open the Options menu with the **Help** key.
 
@@ -48,11 +48,7 @@ The MEGA65 has a 3.5" HD drive. The CPC writes at double density, so:
   as DD. This is the standard trick and it works, but a taped HD disk is less
   reliable than a real DD disk - if you have real DD disks, use those.
 
-### What format gets written
-
-CPC **DATA** format: 40 tracks, one side, 9 sectors of 512 bytes per track,
-sector IDs `&C1` to `&C9`. That is 178 KB free, which is what a real CPC
-reports after formatting.
+### 3.5" and 3"
 
 A disk written by the MEGA65 is a **3.5"** disk. A standard CPC 6128 has a
 **3"** drive, so to use one of these on a real CPC you need a 3.5" drive
@@ -71,45 +67,55 @@ the CPC's two drives the physical drive takes over:
   Drive B:   <- the physical drive becomes the CPC's B:
 ```
 
-The other drive keeps working as a normal `.DSK` image. That matters for
-copying: **the copier reads from the drive that is NOT the physical one.**
+The other drive keeps working as a normal `.DSK` image.
 
 
-4. Reading a disk
------------------
+4. Using it
+-----------
 
-**You must do this once every time you insert a disk.** Until you do, the CPC
-sees an empty drive.
+There is nothing else to do. Put a disk in and use it from the CPC as you
+would use a real drive:
 
-1. Put the disk in.
-2. Options menu -> `Internal floppy` -> **`Read disk now`**.
-3. Wait. It takes about **26 seconds** - it reads all 40 tracks. The LED
-   blinks while it works.
-4. The LED flashes **green** and the option unticks itself. The CPC can now
-   use the disk: `CAT`, `RUN"..."`, everything.
+```
+CAT
+RUN"GAME
+SAVE"PROG
+|ERA,"OLD.BAS"
+|CPM
+```
 
-You can close the menu while it works; the drive stops on its own when it
-finishes.
+Every read and every write goes to the physical disk, one sector at a time,
+when the CPC asks for it. A `SAVE` is on the disk by the time the `Ready`
+prompt comes back.
 
-*(Reading automatically when a disk is inserted is planned, but it is not in
-this build.)*
+- **No disk in the drive**: AMSDOS says `Drive A: disc missing`, as on a real
+  CPC.
+- **Write-protected disk**: AMSDOS says `Drive A: disc write protected`. Move
+  the tab in the corner of the disk.
+- **Changing disks**: just swap them. Nothing is kept in memory, so there is
+  nothing to refresh. Do not eject while the LED is red (see section 7).
+
+Formatting from the CPC works too: a CPC formatting program sends its format
+commands to the drive like any other command.
 
 
-5. Formatting a disk
---------------------
+5. Formatting a disk from the menu
+----------------------------------
 
 **This destroys everything on the disk. There is no undo.**
 
 1. Put the disk in and set `Internal floppy` to `Drive A:` or `Drive B:`.
 2. Tick **`FORMAT WHOLE DISK !!`**.
-3. The LED goes **white** while it writes, track by track. It takes about ten
-   seconds.
-4. A **green** flash means it worked. Do `Read disk now` afterwards, or put
-   the disk in a real CPC and `CAT` it - you should see 178 KB free.
+3. The LED goes **white** while it writes, track by track.
+4. A **green** flash means it worked. `CAT` it from the CPC: a freshly
+   formatted disk shows 178K free.
+
+What gets written is the CPC **DATA** format: 40 tracks, one side, 9 sectors
+of 512 bytes per track, sector IDs `&C1` to `&C9`.
 
 If the LED flashes **red**, the disk is write-protected: move the tab in the
-corner. If it flashes **amber** after about a second, there is no disk in the
-drive.
+corner. If it flashes **amber**, there was no disk in the drive, or some
+tracks failed.
 
 
 6. Copying a `.DSK` onto a real disk
@@ -117,7 +123,7 @@ drive.
 
 **This also destroys everything on the target disk.**
 
-The idea: the image comes from one drive, the physical disk is the other.
+The image comes from one drive, the physical disk is the other.
 
 1. Set `Internal floppy` to **`Drive A:`**.
 2. Mount the `.DSK` you want to copy in **`Drive B:`** (the normal way, from
@@ -129,104 +135,67 @@ The idea: the image comes from one drive, the physical disk is the other.
 It works the other way round too: internal drive as `B:`, image mounted in
 `A:`. The rule is simply that the image must be in the *other* drive.
 
-The whole image is checked before the drive writes a single byte, so if
-something is wrong you get a **red** flash and an untouched disk - never a
-half-overwritten one.
+Each track is formatted with the image's own sector IDs, and then its
+sectors are written. A file that is not a `.DSK` or EDSK image is refused with
+a **red** flash before the disk is touched.
 
-### If it refuses (red flash)
+### What it does not copy
 
-**First, check the write-protect tab on the target disk.** That is the most
-common reason by far, and the red flash means exactly that.
+The copier writes **512-byte sectors** - CPC DATA and SYSTEM disks, and nearly
+every ordinary CPC disk. Deleted-data sectors are written as deleted, and
+tracks that are empty in an EDSK are skipped.
 
-If the disk is writable and it still refuses, the image uses a format the
-copier cannot reproduce yet - an unusual sector size, for example. Out of 26
-images from a real collection, 8 are refused today, and most of those are
-formats that are being added rather than hard limits: a 10-sector 200 KB
-Ocean disk already copies. The telemetry dump records exactly which rule was
-broken.
-
-One case is a genuine hard limit: a disk whose sector headers share one
-physical data area, each declaring a different length. An EDSK records what
-the controller *returned*, not what is *on the disk*, so no writer can
-rebuild that from the file.
-
-Disks with **unformatted** tracks are fine - those tracks are simply skipped,
-which is what "unformatted" means.
+It does **not** reproduce copy protection. Sectors of any other size are left
+formatted but empty, and sectors that the image records with a data error or
+without a data field are not written. A protected game copied this way will
+usually not load. An **amber** flash at the end means some track or sector
+could not be written.
 
 
-7. Saving your work back to the disk
-------------------------------------
-
-When the CPC writes to a disk (a `SAVE`, for instance), the change goes into
-the image in memory. To get it onto the physical disk:
-
-- **`WRITE BACK TO DISK !!`** writes back the tracks the CPC changed, right
-  now. Only those tracks, not the whole disk.
-- **`Auto write-back`** does the same by itself, one second after the CPC
-  stops writing. Leave this on and you can mostly forget about it.
-
-A track that could not be read completely when you did `Read disk now` is
-never written back - the image does not hold its true contents, and writing
-it would punch holes in a disk that was fine.
-
-
-8. The drive LED
+7. The drive LED
 ----------------
-
-The LED is the main thing telling you what happened.
 
 | LED | Meaning |
 |---|---|
-| **blinking** | working |
-| **white** | writing to the disk right now (format or copy) |
-| **green flash** | finished, all good |
-| **amber flash** | finished badly: unreadable tracks, nothing written, or **no disk in the drive** |
-| **red flash** | refused: write-protected disk, or an image that cannot be copied |
-| **steady amber** | there are still changed tracks not written to the disk yet |
+| off | nothing is happening |
+| **red** | the CPC is reading or writing a disk right now |
+| **yellow** | the physical drive is spinning, nothing is being transferred |
+| **white** | `FORMAT` or `COPY` from the menu is writing |
+| **green flash** | `FORMAT` / `COPY` finished correctly |
+| **amber flash** | finished with failed tracks or sectors, or there was no disk |
+| **red flash** | refused: the disk is write-protected, or the file is not a `.DSK` |
 
-**Do not eject the disk while the LED is steady amber.** No timer can promise
-you a safe moment; that signal can.
+Red also lights up for the `.DSK` image drives, because the CPC is using a
+disk there too.
 
-A quick way to tell "no disk" from a real failure: with no disk the operation
-ends in about a second instead of twenty-six.
+**Do not eject a disk while the LED is red.** Once it is not red, everything
+the CPC wrote is on the disk. Yellow is safe: the motor keeps turning for a
+few seconds after the last access, as on a real drive.
 
 
-9. Things worth knowing
+8. Things worth knowing
 -----------------------
 
-- **Actions are never remembered.** `Read disk now`, `FORMAT`, `COPY` and
-  `WRITE BACK` are cleared every time the core starts, on purpose - a core
-  switched off with `FORMAT` ticked would otherwise format whatever disk was
-  in the drive at power-on. `Internal floppy` and `Auto write-back` *are*
-  remembered, because those are settings.
+- **Actions are never remembered.** `FORMAT` and `COPY` are cleared every time
+  the core starts, on purpose - a core switched off with `FORMAT` ticked would
+  otherwise format whatever disk was in the drive at power-on. `Internal
+  floppy` *is* remembered, because it is a setting.
 - **Actions untick themselves** when the operation ends, so you can run the
   same one again without clearing it first.
 - **Do not switch the drive off in the middle of a write.** The write gate
-  closes immediately, which is correct, but that track is lost.
+  closes immediately, which is correct, but the sector or track being written
+  is lost.
 - Only the CPC **6128** is implemented. No tape yet. The 464, the 664 and
   tape support are on the roadmap.
 
 
-10. If something goes wrong
----------------------------
+9. If something goes wrong
+--------------------------
 
 Three things identify most problems on their own:
 
 1. **Which MEGA65 you have**, R3 or R6.
-2. **What the LED did.** The colour code above is deliberately blunt, but
-   green, amber and red already separate "it worked", "it finished badly" and
-   "the drive refused" - and those are three completely different kinds of
-   problem to chase.
-3. **Which disk**, if a particular one is involved. If it is a `.DSK` file you
-   can send, better still: most copier refusals are properties of the file
-   rather than of your hardware, so they can be reproduced here without the
-   disk ever leaving your house.
-
-There is also a diagnostic dump inside the core. It records what the floppy
-subsystem actually saw - which tracks read, how many sectors each one gave,
-CRC errors, how long the write gate was open, and exactly which rule refused
-an operation. **It is not in the menu in version 1.0**: the way it gets the
-data out is by overwriting the mounted `.DSK` file, which is not something an
-end-user menu should be offering. The mechanism is still in the core and comes
-back with a one-line change, so if a problem needs it, say so and you will get
-a build that has it.
+2. **What the LED did**, and what AMSDOS said on screen, if anything.
+3. **Which disk**, if a particular one is involved. For `COPY` problems, the
+   `.DSK` file itself is the best thing to send: whether it copies depends
+   on the file, so it can be reproduced here without your disk.

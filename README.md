@@ -8,15 +8,17 @@ based on the
 core (`T80pa` Z80 CPU, `ga40010` gate array, `UM6845R` CRTC, `YM2149` PSG,
 `i8255` PPI, `u765` uPD765 floppy controller).
 
-**Current status: version 1.0, for MEGA65 R3 and R6.**
+**Current status: version 1.2, for MEGA65 R3 and R6.**
 
 The CPC 6128 boots end-to-end on real MEGA65 hardware with working keyboard,
 video, sound, joystick, and two `.DSK` disk drives. What makes this port
 unusual is that **the MEGA65's internal 3.5" floppy drive works as a real CPC
-drive** - it reads genuine CPC disks, formats them, writes `.DSK` images onto
-physical disks, and writes changed tracks back. This has been confirmed on real
-hardware against a real CPC 6128: a disk formatted on the MEGA65 is read by the
-CPC, and a game copied on the MEGA65 boots on the CPC.
+drive**. Since version 1.2 it is a drive in the literal sense: the CPC's disk
+controller asks it for each sector as it needs it, and every write is on the
+disk before the command finishes. There is no pre-read, no copy of the disk in
+memory and nothing waiting to be written back - put a disk in and `CAT` it.
+The core can also format disks and write `.DSK` images onto them from its own
+menu.
 
 See `.research/PORTING-PLAN.md` for the technical plan the port was built
 against, and `doc/m2m/exceptions.md` for every change made to the framework and
@@ -54,10 +56,9 @@ the release as well so you can keep them next to the core on the SD card:
   command. **It is also where the download links are**: the three ROM files the
   core will not boot without, and where to find `.DSK` images and the CP/M
   disks.
-- **[`doc/MANUAL-floppy.md`](doc/MANUAL-floppy.md)** - the technical manual for
-  the real floppy drive: which disks it will accept (720K DD), what format gets
-  written, what each menu action does, and what to do when the drive refuses
-  and flashes red.
+- **[`doc/MANUAL-floppy.md`](doc/MANUAL-floppy.md)** - the manual for the real
+  floppy drive: which disks it will accept (720K DD), how to switch it on, what
+  the two menu actions do, and what the drive LED is telling you.
 
 Feature overview
 ----------------
@@ -85,40 +86,44 @@ The real floppy drive
 
 Set `Internal floppy` to `Drive A:` or `Drive B:` in the Options menu and that
 drive stops being an image and becomes the physical 3.5" drive in your MEGA65.
-Everything below happens on genuine CPC DATA-format disks (40 tracks, single
-sided, 9 x 512-byte sectors, IDs `&C1`-`&C9`).
+The other drive keeps working as a `.DSK` image from the SD card.
+
+From then on the CPC uses the disk the way it would use its own drive. Every
+read and every write goes through the emulated uPD765 to the real disk, one
+sector at a time, and the command waits until the sector has actually been
+read or written - which is also what a real uPD765 does. `CAT`, `LOAD`, `SAVE`,
+`|ERA`, CP/M, and formatting from a CPC program all work on the physical disk.
+Write-protected disks and an empty drive are reported to the CPC exactly as a
+real drive would report them, so AMSDOS shows its own messages.
+
+The submenu also has two actions of its own:
 
 | Menu item | What it does |
 |---|---|
-| `Read disk now` | Reads the whole disk and builds a `.DSK` image in memory that the CPC then sees as a normal drive. Takes about 26 seconds. |
-| `FORMAT WHOLE DISK !!` | Formats all 40 tracks in CPC DATA format. **Destroys the disk data.** |
-| `COPY IMAGE TO DISK !!` | Writes the `.DSK` mounted in the *other* drive onto the physical disk. **Destroys the disk data.** |
-| `WRITE BACK TO DISK !!` | Writes back only the tracks the CPC has modified since the last read. |
-| `Auto write-back` | Does the same automatically, one second after the CPC stops writing. |
+| `FORMAT WHOLE DISK !!` | Formats all 40 tracks in CPC DATA format (single sided, 9 x 512-byte sectors, IDs `&C1`-`&C9`). **Destroys the disk data.** |
+| `COPY IMAGE TO DISK !!` | Writes the `.DSK` mounted in the *other* drive onto the physical disk, track by track, with each track's own sector IDs. **Destroys the disk data.** |
 
 ### What the LED tells you
 
-The MEGA65's drive LED is the main feedback channel, and it is deliberately
-blunt - it answers "did it work?", not "what happened":
+| LED | Meaning |
+|---|---|
+| **red** | the CPC is reading or writing a disk right now |
+| **yellow** | the physical drive is spinning, nothing is being transferred |
+| **white** | `FORMAT` or `COPY` from the menu is writing |
+| **green flash** | `FORMAT` / `COPY` finished correctly |
+| **amber flash** | finished with failed tracks or sectors, or there was no disk |
+| **red flash** | refused: the disk is write-protected, or the file is not a `.DSK` |
 
-- **Blinking**: while an operation is running.
-- **Green (0.5s)**: when an operation finished correctly.
-- **Amber (0.5s)**: when it finished badly (unreadable tracks, nothing written,
-  or no disk in the drive).
-- **Red (0.5s)**: when the drive refused (the disk is write-protected, or the
-  image cannot be copied).
-- **Amber (steady)**: while there are still modified tracks that have not been
-  written back yet. **Do not eject the disk while the LED is amber.** No timer
-  can promise you a safe moment; a "not yet" signal can.
+Nothing is ever pending: once the LED is not red, everything the CPC wrote is
+on the disk.
 
 ### Actions are never remembered
 
-`Read disk now`, `FORMAT`, `COPY` and `WRITE BACK` are *actions*, not settings.
-They are cleared every time the core starts on purpose: the framework's
-settings file stores every menu bit alike, so without this, a core that was
-switched off with `FORMAT` ticked would format whatever disk was in the drive
-at power-on. `Internal floppy` and `Auto write-back` are remembered because
-those are states.
+`FORMAT` and `COPY` are *actions*, not settings. They are cleared every time the
+core starts on purpose: the framework's settings file stores every menu bit
+alike, so without this, a core that was switched off with `FORMAT` ticked would
+format whatever disk was in the drive at power-on. `Internal floppy` is
+remembered because it is a state.
 
 Actions also untick themselves as soon as the operation ends, so you never have
 to remember to clear them before running the same one again.
@@ -126,40 +131,31 @@ to remember to clear them before running the same one again.
 Known issues
 ------------
 
-### What the copier can and cannot reproduce
+### What `COPY IMAGE TO DISK` can reproduce
 
-`COPY IMAGE TO DISK !!` reproduces what it can reproduce *exactly*, and refuses
-the rest rather than writing a disk that looks finished and is not.
+The copier writes 512-byte sectors, which is what CPC DATA, SYSTEM and nearly
+every other CPC disk use. Deleted-data sectors are written as deleted. Tracks
+that are empty in an EDSK are skipped.
 
-It handles sector sizes from 128 to 8192 bytes, tracks of up to ten sectors,
-tracks written without an index mark, and the anomalies copy-protected
-originals use to tell an original from a copy: deleted data marks, sectors with
-no data field at all, and data CRCs that are deliberately wrong. Reproducing
-those faults *is* copying faithfully - correcting them would break the disk,
-which is why the telemetry counts them separately from real errors. Tracks
-marked unformatted are skipped, which is what "unformatted" means.
-
-Two things it cannot do, and both are properties of the file rather than of the
-format:
-
-- An image whose own signature has bit flips is not recognised as a `.DSK`.
-- A track whose sector headers share one physical data area, each declaring a
-  different length, cannot be rebuilt from an `.EDSK` at all: the file records
-  what the controller *returned*, not what is *on the disk*. Copying the
-  original disk itself would need a flux-level controller, which is on the
-  roadmap.
-
-When the copier refuses, the LED goes red and the telemetry dump records
-exactly which rule was broken.
+It does **not** reproduce copy protection: sectors of other sizes are left
+formatted but empty, and sectors that the image records with a data error or
+without a data field are not written. A protected original copied this way
+will usually not work. Version 1.0's copier went further here, and refused
+images it could not reproduce exactly; it belonged to the old in-memory
+design, which version 1.2 replaces. Copying protected originals properly needs
+a flux-level copier and is on the roadmap.
 
 ### Other known issues
 
 - **The CPC runs at its authentic 50.08 Hz while HDMI outputs exactly 50.000
-  Hz**, so one frame is dropped every 12.5 seconds. Fixing this is the first
-  item in version 1.1.
-- **Switching the drive off mid-write leaves a half-written track.** Closing
-  the write gate immediately is the correct thing to do, but the track that was
-  being written is lost. Let the operation finish.
+  Hz**, so one frame is dropped every 12.5 seconds. It is on the roadmap.
+- **Some small VGA monitors frame the picture badly.** The VGA output is
+  576p at 50 Hz (31.25 kHz), which is not a VESA PC mode. A 10" monitor tested
+  here shows it shifted and cut on one side - and does the same with other
+  MEGA65 cores - while a normal PC monitor shows the same build correctly.
+- **Switching the drive off in the middle of a write** loses the sector or
+  track being written. Closing the write gate immediately is the correct thing
+  to do; let the operation finish.
 - **`Audio improvements` applies a filter that was tuned for a C64**, not for a
   CPC. The MiSTer Amstrad core defines no audio filter at all, so there were no
   correct values to copy from it and the framework's C64 defaults are still in
@@ -177,26 +173,22 @@ exactly which rule was broken.
 Intentional design choices
 --------------------------
 
-### Reading a physical disk needs no `.DSK` file, but copying one does
+### The physical drive is driven sector by sector, like the real thing
 
-`Read disk now` builds the image in memory from nothing. `COPY IMAGE TO
-DISK !!` is the opposite direction and needs a source, so the *other* drive has
-to have a real `.DSK` mounted - if `Internal floppy` is `Drive A:`, the copier
-reads from `Drive B:`.
+Up to version 1.0 the core read the whole disk into an image in memory (26
+seconds), let the CPC use that image, and wrote changed tracks back later.
+Version 1.2 follows the model of the z486 core instead: the uPD765 asks the
+drive for each sector, by its ID, and waits for the answer. It costs nothing in
+speed - a real CPC drive also waits for each sector to come round - and it
+removes the pre-read, the dirty-track map, the write-back and the "do not eject
+yet" state all at once. The controller's own command logic is untouched; the
+changes to `u765.sv` are listed in `doc/m2m/exceptions.md`.
 
-### The whole image is validated before the head moves
+### `COPY` needs a `.DSK` in the other drive
 
-The copier checks every track and every sector header of the source image
-before it opens the write gate once. A disk is either copied or left untouched;
-it is never left half-overwritten because the copier discovered a problem on
-track 30.
-
-### Write-back is per track, not per disk
-
-Only the tracks the CPC actually modified are written back, and a track that
-could not be read completely is never written back at all. The in-memory image
-does not hold its true contents, so writing it would punch holes in a disk that
-was fine.
+The copier's source is the image mounted in the *other* drive - if `Internal
+floppy` is `Drive A:`, it copies the `.DSK` in `Drive B:`. A file that is not a
+`.DSK` or EDSK is refused before the disk is touched.
 
 Building
 --------
@@ -211,15 +203,15 @@ vivado -mode batch -source CORE/build_core.tcl
 vivado -mode batch -source CORE/build_core_r3.tcl
 ```
 
-The first builds for R6, the second for R3. They differ in exactly one line -
-which `.xpr` they open - because the R3 and R6 projects are otherwise the same
-sources with different top-level entities and constraints.
+The first builds for R6, the second for R3. `build_core_r3.tcl` only selects
+the board and runs `build_core.tcl`, because the R3 and R6 projects are the
+same sources with different top-level entities and constraints. Both scripts
+find everything relative to their own location, so the repository can live in
+any folder. Clone it with its submodules (`git clone --recursive`).
 
-**Both scripts currently contain absolute paths to the machine they were
-written on**, so you will have to edit the `E:/CPC4MEGA65/` prefixes before
-either one will run anywhere else. That is a real defect and it is on the list
-for 1.1; it is mentioned here rather than left for you to discover on the first
-line of output.
+On Windows, the QNICE firmware is assembled through WSL: the build expects an
+Ubuntu distribution with the QNICE toolchain built in
+`M2M/QNICE/assembler` (see `M2M/QNICE/tools/make-toolchain.sh`).
 
 The build script checks timing after implementation and **fails the build on
 negative slack**. Vivado will happily write a bitstream that does not meet

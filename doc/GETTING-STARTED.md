@@ -24,7 +24,8 @@ If one is missing the core will not boot, and it tells you *which* file it
 could not find. Read the filename on that screen rather than guessing.
 
 Also copy the `m2mcfg` file that comes with the core into the same folder,
-or your settings will not be remembered.
+or your settings will not be remembered. Use the one from the same release
+as the core: the file changes size when the menu changes.
 
 ---
 
@@ -117,8 +118,8 @@ itself, not a fault. Just `RUN"` whatever the disk or its documentation says.
 ## 7. This core can also use the MEGA65's real floppy drive
 
 Set `Internal floppy` in the Options menu and the MEGA65's own 3.5" drive
-becomes a real CPC drive: it reads genuine CPC disks, formats them, and
-writes `.DSK` images onto physical disks.
+becomes a real CPC drive: put a CPC disk in and `CAT` it. The core can also
+format disks and write `.DSK` images onto them from its menu.
 
 That has its own manual, because it can destroy disks if you point it at the
 wrong one. If you just want to play games from the SD card you can ignore it
