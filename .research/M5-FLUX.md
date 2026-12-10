@@ -869,3 +869,15 @@ hasta que la pista cabe en 6125 bytes. Se pueden formatear 10 sectores (gap <= 2
   `CPC4MEGA65-CoreCPC-M5101_r6.cor` y `_r3.cor` ("v1.2 (M5101)"). Pendiente: prueba VGA en otro monitor.
 * VGA: en otro monitor la M5101 se ve bien. Confirmado (como en 2026-09-06) que el encuadre malo es
   del monitor de 10" con modos de 50 Hz. Sin cambios en el core. Anotado en exceptions.md.
+
+## Preparacion de la v1.2 para GitHub (2026-12-10)
+
+* La M5101 NO llevaba el arreglo de la RAM de la 1.0.1 (dev-m5 salio de master antes). Se fusiona
+  master en dev-m5 y se recompila como M5102: es la que debe ir a la release, no la M5101.
+* Commits en dev-m5: 4b9051b (toda la M5, incluido el camino por imagen, para el historial),
+  0fb29a7 (fuera el camino por imagen y sus bancos), 75ab158 (fusion de master), 28644d6 (docs).
+* Submodulo Amstrad_MiSTer: commit 3a34c98 en la rama cpc4mega65 (u765 fisico), SIN push. Hay
+  que subirlo al fork ANTES que el superproyecto, o el puntero apunta a un commit que no existe
+  en GitHub. QNICE 5ccb507 ya esta en sy2002/QNICE-FPGA (rama dev-V1.61).
+* build_core.tcl / build_core_r3.tcl / synth_pre.tcl ya no llevan rutas absolutas ([info script]).
+  build_core_m5*.tcl y check_syntax_m5.tcl quedan sin commitear: son del worktree.
