@@ -1,22 +1,21 @@
 #!/bin/bash
-# CPC4MEGA65 M5018: ejecuta los bancos de pruebas de CORE/sim con GHDL.
-#   uso: wsl -d Ubuntu -- bash /mnt/e/CPC4MEGA65/core-m5/CORE/sim/run_sim.sh
+# CPC4MEGA65: ejecuta los bancos de pruebas VHDL de CORE/sim con GHDL (--std=08).
+#   uso (desde WSL, con GHDL instalado):   bash CORE/sim/run_sim.sh
+#   TBS="tb_fdc_phys"   elige bancos concretos; STOP=... cambia el tiempo maximo de simulacion
+# Los bancos con SystemVerilog (el u765 real) van con xsim: ver run_xsim.ps1.
 set -u
-ROOT=${ROOT:-/mnt/e/CPC4MEGA65/core-m5/CORE}     # mutate.sh lo apunta a una copia mutada
+ROOT=${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}     # la carpeta CORE de este repositorio
 cd "$ROOT" || exit 1
-W=${WORK:-/tmp/m5_sim}
+W=${WORK:-/tmp/cpc4mega65_sim}
 rm -rf "$W"; mkdir -p "$W"
 G="ghdl -a --std=08 --workdir=$W -frelaxed"
 fail=0
-for tb in ${TBS:-tb_disk_ident tb_mask tb_mount tb_live}; do
+for tb in ${TBS:-tb_fdc_phys tb_fdd_util}; do
    srcs=""
    case $tb in
-      tb_disk_ident) srcs="vhdl/disk_ident.vhd sim/tb_disk_ident.vhd";;
-      tb_mount) srcs="vhdl/mount_ctrl.vhd sim/u765_model.vhd sim/tb_mount.vhd";;
-      tb_mask) srcs="vhdl/req_mask.vhd sim/tb_mask.vhd";;
       tb_fdc_phys) srcs="vhdl/floppy_phys.vhd vhdl/fdd_mfm_rx.vhd vhdl/fdd_mfm_tx.vhd vhdl/fdc_phys.vhd vhdl/fdd_util.vhd vhdl/cpc_fdd.vhd sim/drive_model.vhd sim/tb_fdc_phys.vhd";;
       tb_fdd_util) srcs="vhdl/floppy_phys.vhd vhdl/fdd_mfm_rx.vhd vhdl/fdd_mfm_tx.vhd vhdl/fdc_phys.vhd vhdl/fdd_util.vhd vhdl/cpc_fdd.vhd sim/drive_model.vhd sim/tb_fdd_util.vhd";;
-      tb_live) srcs="vhdl/disk_ident.vhd vhdl/live_glue.vhd vhdl/mount_ctrl.vhd vhdl/wb_trigger.vhd vhdl/req_mask.vhd vhdl/floppy_phys.vhd vhdl/floppy_scan.vhd vhdl/floppy_copy.vhd sim/u765_model.vhd sim/tb_live.vhd";;
+      *) echo "Banco desconocido: $tb"; fail=1; continue;;
    esac
    for f in $srcs; do
       $G $f || { echo "FALLO de analisis: $f"; fail=1; }
