@@ -482,6 +482,229 @@ Que quede claro: esto **no afecta a la viabilidad de M5**, que se justifica por 
 uso (leer al hacer CAT, no al montar) y no por el ahorro de segundos. Sólo afecta a cómo se
 cuenta.
 
+---
+
+## Sesión 5 (2026-09-21) — M5001 construida, y una build verde que no servía
+
+### 13. Montar el worktree son CUATRO pasos, no uno
+
+`git worktree add` deja un árbol que **compila limpio y produce un `.cor` muerto**. Lo
+aprendí gastando una síntesis entera. Receta completa:
+
+```bash
+git worktree add -b dev-m5 E:\CPC4MEGA65\core-m5 <commit>
+cd E:\CPC4MEGA65\core-m5
+git submodule update --init CORE/Amstrad_MiSTer
+git -c core.autocrlf=false submodule update --init M2M/QNICE      # (1)
+wsl -d Ubuntu -- bash -lc 'cd /mnt/e/.../M2M/QNICE/assembler && cc -O2 -o qasm qasm.c && cc -O2 -o qasm2rom qasm2rom.c'   # (2)
+wsl -d Ubuntu -- bash -lc 'cd /mnt/e/.../M2M/QNICE/monitor && ./compile_and_distribute.sh'                                # (3)
+wsl -d Ubuntu -- bash -lc 'cd /mnt/e/.../CORE/m2m-rom && ./make_rom.sh'                                                   # (4)
+```
+
+1. **`core.autocrlf=false` es obligatorio.** Con la conversión por defecto los `.sh` del
+   submódulo salen con CRLF y WSL no los ejecuta (`bad interpreter`). Es el mismo riesgo que
+   está avisado para la subida a GitHub.
+2. **`qasm` y `qasm2rom` NO están versionados.** El árbol principal los tiene compilados de
+   hace tiempo; un worktree nuevo no.
+3. **`dist_kit/sysdef.asm` tampoco**: está en el `.gitignore` del submódulo porque es
+   generado.
+4. Sólo entonces `make_rom.sh` produce una ROM de verdad.
+
+### 14. LA BUILD VERDE QUE NO SERVÍA
+
+Primera síntesis: `RESULT=BUILD_OK`, WNS +0.282 ns, bitstream de 4,9 MB. **E inservible.**
+
+`m2m-rom.rom` no existía en el worktree (faltaban los pasos 2-4 de arriba), el hook
+`synth_pre.tcl` falló, y su `exec ... 2>&1` **se tragó el error**. La síntesis precargó la
+BRAM del firmware con nada. Es literalmente lo que advierte el comentario del
+`build_core.tcl`: *"podría precargar una m2m-rom.rom obsoleta o inexistente -> pantalla negra
+pese a sintetizar limpio"*.
+
+La prueba: ejecutar `make_rom.sh` a mano dio **`qasm2rom: 0 ROM lines written`** y una ROM de
+**0 bytes**. Tras arreglarlo: 24464 líneas, 415888 bytes — el mismo tamaño que la de la v1.0.
+
+**Detalle que engaña: el WNS salió IDÉNTICO en las dos builds (0.282 ns).** No es sospechoso
+y conviene saberlo: el contenido de una BRAM de inicialización no cambia la lógica ni el
+camino crítico. O sea que **el timing no sirve para detectar un firmware ausente**. Lo que
+sirve es comprobar que el `.rom` existe y no está vacío.
+
+→ **Sugerencia para el `build_core.tcl` de ambos hilos**: después del hook, comprobar que
+`m2m-rom.rom` existe y mide > 0. Tres líneas de TCL que cierran un fallo silencioso que hoy
+le puede pasar igual al árbol principal si su `dist_kit` desaparece.
+
+### 15. Herramientas de verificación, ahora que hay GHDL
+
+El usuario instaló **GHDL 4.1.0** en la VM de Ubuntu (2026-09-21). Dos filtros, por orden de
+coste:
+
+| Herramienta | Qué cubre | Coste |
+|---|---|---|
+| `.research/ghdl_check.sh` | `floppy_*.vhd`, `config.vhd`, `globals.vhd` — todo lo que sólo depende de IEEE | segundos |
+| `CORE/check_syntax_m5.tcl` | además `main.vhd` y `mega65.vhd`, que instancian macros XPM | ~2 min |
+
+`check_syntax` ya se ganó el sueldo: cazó que el estado `MK_HOLD` y la señal `mk_hold` eran
+**el mismo identificador** (VHDL no distingue mayúsculas), con veinte avisos en cascada
+detrás. Renombrado a `MK_WAIT`.
+
+Los `.sh` hay que escribirlos con **LF**; con CRLF no arrancan en WSL.
+
+### 16. M5001: construida y empaquetada
+
+* `CPC4MEGA65-CoreCPC-M5001_r6.cor` (4.893.972 B), descripción `M5001 fase 0 retardo`.
+* `m2mcfg-49` — 49 bytes, todo 0xFF. **El de la v1.0 (40 bytes) no vale.**
+* WNS **+0.282 ns**, WHS +0.053 ns, 0 errores.
+
+**Dependencia oculta pendiente de arreglar**: el `.xpr` referencia los VHDL de QNICE como
+`$PPRDIR/../../core/M2M/QNICE/...`, que desde `core-m5` resuelve **al árbol principal**. Son
+49 ficheros del framework, idénticos en ambos árboles (mismo commit de submódulo), así que el
+resultado es correcto — pero la build no es autocontenida y se rompería si ese árbol
+desaparece. Arreglo: reescribir esas rutas a `$PPRDIR/../M2M/QNICE/...` en el `.xpr` de este
+worktree.
+
+---
+
+## Sesión 6 (2026-09-22) — FASE 0 SUPERADA: M5 es viable con margen
+
+Medido en hardware con **Ghosts 'N' Goblins** (más largo de cargar que Bruce Lee), cuatro
+copias del `.dsk`, una por valor de retardo, build M5002:
+
+| Retardo | `trkchg` | ms retenidos | Tiempo | Δ vs control | `lbabad` |
+|---|---|---|---|---|---|
+| **0 ms** | 0 | 0 | 31,5 s | — | 0 |
+| 100 ms | 24 | 2 400 | 31,5 s | **+0 s** | 0 |
+| 200 ms | 48 | 7 100 | 35 s | **+3,5 s** | 0 |
+| 400 ms | 71 | 16 300 | 40 s | **+8,5 s** | 0 |
+
+### El resultado
+
+**Con 400 ms de retardo en cada cambio de pista, el juego carga.** Tarda 8,5 s más, pero
+carga. M5 necesita ~215 ms por pista nueva — **la mitad de lo demostrado**.
+
+`tlm_lbabad = 0` en las cuatro: la traducción LBA→pista es correcta, que era la condición
+para creerse el resto.
+
+La espera que se midió aquí es la de un **bloque** (`sd_busy_sector`), que es el punto del
+protocolo donde el relleno perezoso la pagará — distinto del que midió el test de estrés de
+M4058 (la rotacional, dentro de `RW_DATA_EXEC3`). Las dos incógnitas quedan cerradas.
+
+### EL HALLAZGO: la absorción
+
+| Retardo | Retenido | Coste real | Absorbido |
+|---|---|---|---|
+| 100 ms | 2,4 s | 0 s | **100 %** |
+| 200 ms | 7,1 s | 3,5 s | 51 % |
+| 400 ms | 16,3 s | 8,5 s | 48 % |
+
+**Con 100 ms, dos segundos y medio de bloqueo no cuestan absolutamente nada**, y con los
+retardos grandes se absorbe la mitad.
+
+Confirma con medida lo que se dedujo leyendo el `u765` (§12 del diseño): el TrackInfo se pide
+**de forma anticipada**, en el hueco que el modelo rotacional dedica al asentamiento de la
+cabeza. El CPC ya estaba esperando ahí, así que retenerlo sale gratis hasta cierto punto.
+
+**Estimación para M5** con este juego: 24 cambios × 215 ms = 5,2 s teóricos, con ~50 % de
+absorción → **~2,6 s reales**, contra los 8,6 s de pre-lectura de hoy. Y el `CAT` pasa a ser
+inmediato, que es el objetivo declarado.
+
+### Cabos sueltos, anotados y NO resueltos
+
+1. **`trkchg` crece con el retardo** (24 → 48 → 71). El juego toca siempre las mismas pistas,
+   así que el exceso son **reintentos** de AMSDOS. A 400 ms ya reintenta el triple. Coherente
+   con que el tiempo suba, pero conviene tenerlo presente: el margen no es infinito.
+2. **Los ms retenidos no cuadran con `trkchg × retardo`** salvo a 100 ms (24×100 = 2400,
+   exacto). A 200 ms salen 7 100 de 9 600; a 400 ms, 16 300 de 28 400. **Sin explicación**:
+   la FSM retiene el temporizador entero una vez entra en `MK_WAIT`. Cabo suelto del
+   instrumento, no de la conclusión.
+3. **DEFECTO PROPIO: `trkchg = 0` con el retardo en OFF.** El código cortocircuita en
+   `fdc_dly_i = "00"` antes de contar la pista, así que la medida más limpia -cuántas pistas
+   toca el juego sin perturbarlo- es justo la que falta. Se arregla moviendo el conteo delante
+   del cortocircuito.
+
+### Decisión: los arreglos van DENTRO de la fase 1
+
+No se hace una build intermedia. Razones: la decisión de arquitectura ya está tomada y
+validada; que el número limpio sean 15 o 24 pistas mueve la estimación de 3,2 a 5,2 s y no
+cambia nada; y en la fase 1 el instrumento cambia de naturaleza (el temporizador desaparece,
+el disparador pasa a ser "pista cargada"), así que conviene rehacer la instrumentación allí
+de una vez.
+
+### Nota de método: casi leo los datos al revés
+
+Asigné los tiempos en el orden en que el usuario listó los ficheros (aa2, aa4, aa0, aa1) y no
+en orden numérico. Con esa asignación los tiempos no correlacionaban con el retardo y estuve
+a punto de concluir que el instrumento no medía lo que creía. Lo corrigió él.
+
+La lección no es "preguntar el orden": es que **una anticorrelación tan limpia debería haber
+disparado la sospecha de un error de lectura antes que la de un fallo del instrumento**.
+Los datos decían 0→35, 100→40, 200→31,5, 400→31,5: si el instrumento estuviera roto lo
+esperable sería ruido, no una escalera invertida perfecta.
+
+---
+
+## Sesión 7 (2026-09-22) — Fase 1 construida, y el cuello de botella del PHY de HyperRAM
+
+### 17. EL TIMING DE ESTE CORE TIENE UN CUELLO ESTRUCTURAL
+
+La fase 1 falló timing a la primera: **WNS = -0.106 ns**, 3 endpoints, todos en `hr_rwds`.
+El camino crítico, entero:
+
+```
+Source:       i_framework/i_hyperram/hyperram_rx_inst/iddr_dq_gen[4].iddr_dq_inst/C
+Destination:  i_framework/i_hyperram/.../hyperram_fifo_inst/dpram_reg_0_3_12_15/RAMA/I
+Logic Levels: 0        <- sin logica; 76% del retardo es ROUTING
+Timing Exception: MaxDelay Path 2.000ns -datapath_only   (retardo real: 1.927 ns = 96%)
+```
+
+**Ni una linea de nuestro RTL aparece en ese camino.** Y el dato que lo explica: la fase 1
+anade **118 LUTs sobre 133.800**, el 0,09 % del chip. Con eso basta para llevar ese camino de
++0.224 (v1.0) a -0.106.
+
+**Conclusion: el PHY de HyperRAM del framework esta al 96 % de su presupuesto y cualquier
+cosa que mueva el placement lo tumba.** No es un problema de la fase 1 ni de recursos: le va
+a pasar a cada milestone que anada logica. Los dos sintomas que hemos visto -el hold a
++0.001 ns en M5002 y este setup negativo- son el mismo bloque disputandose el routing.
+
+### 18. El arreglo: directivas, sin tocar el diseño
+
+```tcl
+set_property STEPS.PLACE_DESIGN.ARGS.DIRECTIVE ExtraTimingOpt          [get_runs impl_1]
+set_property STEPS.ROUTE_DESIGN.ARGS.DIRECTIVE Explore                 [get_runs impl_1]
+set_property STEPS.POST_ROUTE_PHYS_OPT_DESIGN.IS_ENABLED true          [get_runs impl_1]
+set_property STEPS.POST_ROUTE_PHYS_OPT_DESIGN.ARGS.DIRECTIVE AggressiveExplore [get_runs impl_1]
+```
+
+Resultado: **WNS +0.227 / WHS +0.052**, mejor que la v1.0 (+0.224/+0.053) y bastante mejor que
+M5002 (+0.203/+0.001). Cero cambios de RTL, cero constraints tocadas, cero excepciones nuevas.
+
+**Esto le interesa a la sesión de la v1.0**: la v1.1 del flicker-free añade dos MMCM y un
+BUFGMUX, o sea bastante más que 118 LUTs. Si se encuentra el mismo muro, estas cuatro líneas
+lo resuelven antes de tocar nada.
+
+Queda sin explorar, por si algún día las directivas no bastan: el `set_max_delay
+-datapath_only 2.000` que gobierna ese camino. El retardo real es 1.927 ns, o sea el 96 % del
+presupuesto. Si esa constraint fuese conservadora, relajarla lo resolvería de raíz — pero es
+del framework y eso es terreno de excepción documentada, no de decisión propia.
+
+### 19. M5003: la fase 1
+
+`CPC4MEGA65-CoreCPC-M5003_r6.cor` + **`m2mcfg-53`** (`OPTM_SIZE` 49 → 53).
+
+Qué lleva, y dos cosas salieron más baratas de lo previsto:
+
+* **No hizo falta mover `DS_CLEAR`**, que era el riesgo principal. En modo una pista basta con
+  no emitir `dsk_start_o`; el camino del recorrido completo queda intacto byte por byte.
+* **El mapa de presentes ya existía**: `ok_map` marca la pista al leerla entera, sólo se borra
+  al empezar un recorrido, ya sale en telemetría y ya gobierna el permiso de reescritura. La
+  fase 1 se redujo a añadirle la **invalidación**.
+* `floppy_scan` en modo una pista, con la pista leída como su propia referencia de sectores
+  (sin eso, leer la 7 suelta la contaría como pista mala).
+* Invalidación del mapa (**I6**) al EMPEZAR a destruir el disquete — cambio de disquete,
+  `FORMAT WHOLE DISK`, `COPY IMAGE TO DISK` — y fuera del `case` de estados, para que un
+  `/DSKCHG` a mitad de recorrido no se pierda.
+* Arreglo de la fase 0: `trkchg` se cuenta **siempre**, también con el retardo apagado.
+* El disparo es un **radio que modula `Read disk now`** (full disk / track 7 / track 20) en
+  vez de acciones nuevas: así hereda el auto-desmarcado de M4045 sin tocar el firmware.
+
 ### 12. Siguiente en este hilo
 
 Diseñar el camino (a): uPD765 sobre flujo. Temas abiertos identificados hasta ahora:
@@ -509,3 +732,140 @@ Diseñar el camino (a): uPD765 sobre flujo. Temas abiertos identificados hasta a
 
 *(Ambos están en el scratchpad de la sesión; si van a sobrevivir hay que moverlos a
 `.research/`, y eso hay que pedirlo.)*
+
+---
+
+## Sesión 8 — Fase 1 verificada; fases 2-3 (M5006, modo Live)
+
+**Fase 1 verificada en hardware (M5005):** `BLANK-DATA-178K.dsk` → `ok_map` = {20}, 1 pista escrita;
+`BLANK-DATA-2.dsk` → {7, 20}, 2 pistas, 9216 B. La pista 7 trae código Z80 con IDs `c1,c6,c2…`
+(intercalado correcto). `badtrk=0`, `lbabad=0`, `noidx=0`.
+
+**Diseño de M5006 (relleno perezoso).**
+
+* `floppy_scan` gana el modo `live_i`: arranque = recorrido normal pero SOLO pista 0 (borra, cabecera,
+  lee 0) y queda en `SC_LIVE_IDLE` (`lz_rdy_o`). Cada `lz_req_i` + `lz_trk_i` lee esa pista (seek
+  incluido, `hd_pos` sigue la cabeza) y devuelve `lz_done_o`. Watchdog 1,2 s → vuelve al reposo sin
+  `lz_done_o`. La referencia de sectores la fija siempre la pista 0.
+* `main.vhd` `mask_proc`: estados `MK_LAZY` (espera `lz_done`, tope 1,5 s = S3) y `MK_SETTLE` (2 ms
+  para que `floppy_dsk` termine la Track-Info). Dispara si `lz_rdy` y la petición es de la unidad
+  destino y `ok_map(destino)=0` y no es la pista que acaba de fallar (sin bucle de reintentos).
+* **Hallazgo de diseño:** las pistas miden 4864 B (mod 512 = 256). La Track-Info de las pistas
+  PARES cae a mitad de bloque: el bloque que la contiene empieza en los últimos 256 B de la impar
+  anterior. Atribuir por byte inicial cargaría la pista equivocada. Regla: si el bloque se sale por
+  el final de la pista, el destino es la SIGUIENTE (la impar ya está cargada porque su Track-Info
+  está alineada y el u765 la pide antes de leer datos).
+* Remonte falso (`remount`) una sola vez por arranque, cuando `lz_rdy` sube por primera vez
+  (`lz_first`).
+* Telemetría v0x0A: 0x81 pistas pedidas, 0x83 no cargadas, 0x85 espera máxima (ms).
+* Menú: 4ª opción del radio M5SCAN, "Live (lazy)" (línea 47). `OPTM_SIZE` 50 → el `m2mcfg-49` ya
+  no vale. Heap: HEAP1 871 ≤ 1280, HEAP2 150 ≤ 409.
+
+**Límites conocidos (fase 5):** sin árbitro de cabeza (no usar WBAUTO/Format/Copy con Live);
+cambio de disquete en vivo no relee la pista 0 (S1 pasa el LBA 0); motor siempre encendido mientras
+la opción esté marcada.
+
+---
+
+## Sesion 9 - gestion del disco revisada entera (M5018)
+
+Ver M5-GESTION-DISCO.md. Extraidos de main.vhd: req_mask, live_glue, disk_ident. Simulacion de sistema en CORE/sim (14 escenarios). Build M5018: WNS +0,042 / WHS +0,053.
+
+---
+
+## Sesion 10 - rediseno al modelo z486 (M5100), 2026-12-09
+
+Propuesta en M5-PROPUESTA-2026-12.md, aprobada: pasos 1 a 6, uno a uno, revisando cada uno.
+
+**Paso 1 (hecho).** pblock de la HyperRAM en los xdc R3/R6 (de M2M develop a005873) y QNICE a
+5ccb507 (arreglos FAT32). ROM reensamblada, heap_check OK. Documentado en exceptions.md.
+
+**Paso 2 (hecho).** u765.sv: la unidad fisica pide por sector y espera (`COMMAND_PH_WAIT`).
+Puertos `ph_*`. Banco nuevo `sim/tb_u765_phys.sv` con xsim (Vivado trae xsim: simula el .sv real
+junto con VHDL; GHDL no lee Verilog). Script `sim/run_xsim.ps1`. 24/24.
+Trampa de simulacion: el u765 no pone a cero en su reset varios registros (image_scan_state,
+seek_state, sector_search_state...). En la FPGA arrancan a 0; en xsim a X y el RQM no sube nunca.
+El banco los inicializa por jerarquia, como el bitstream.
+
+**Paso 3 (hecho).** Lectura fisica por sectores.
+* `vhdl/fdd_mfm_rx.vhd` (de z486, sin cambios) y `vhdl/fdd_mfm_tx.vhd` (de z486 + `deleted_i`).
+* `vhdl/fdc_phys.vhd`: buffer de pista (32 ranuras de 512, R mod 32), analizador ID/datos, errores
+  reales del uPD765 (MA 0001, MA+MD 0101, DE+DD 2020, ND 0004, ND+WC 1004), READ ID, un
+  recalibrado si los ID son de otro cilindro. DSKCHG vacia el buffer por FLANCO (y al empezar una
+  peticion si sigue activa): por nivel una lectura no acabaria nunca si la linea no se borra.
+* `vhdl/cpc_fdd.vhd`: floppy_phys + fdc_phys; motor = CPC o peticion en curso; cabeza siguiendo
+  a fdc_phys (en reposo, el cilindro presente del u765: el SEEK del CPC se oye cuando se da);
+  recalibrado retenido; paso de ida y vuelta para borrar DSKCHG, como mucho 2 por cambio de
+  disquete y SOLO con un indice nuevo (en simulacion se gastaban los dos intentos en los 500 ms
+  que tarda disk_in en caer tras sacar el disquete).
+* `floppy_phys.vhd`: puerto `recal_i`.
+* Banco GHDL `sim/tb_fdc_phys.vhd` + `sim/drive_model.vhd` (modelo de z486 adaptado: formato DATA
+  C1 C6 C2..., 250 kbit/s, jitter, velocidad, sectores con CRC mal / borrado / sin datos, cambio de
+  disquete, pasos perdidos; decodifica lo que se escribe y las pistas formateadas). Reloj de 16 MHz.
+  59/59: los 9 sectores de una pista en una vuelta (C2-C9 en 168 ms desde el buffer), busqueda,
+  cara 1, ND, DE/DD, borrado, MA+MD, ND+WC, READ ID, pasos perdidos + recalibrado, +-2 % de
+  velocidad con 25 % de jitter, cambio de disquete con el motor girando y con el motor parado,
+  unidad apagada con peticion en vuelo.
+
+**Paso 4 (codigo; simulacion abajo).** Escritura inmediata de sectores.
+* fdc_phys op 01: busca el ID (C,H,R,N=2), espera el gap 2 (22 bytes) y fdd_mfm_tx graba 12x00,
+  A1x3, FB/F8, 512 bytes, CRC, 2x4E. El sector deja de valer en el buffer (se relee de verdad).
+  Abortar (motor, seleccion, pestana o cabeza perdidos, o la unidad apagada) = OR (0010).
+* La pestana se mira en S_POS/S_FPOS, con la unidad seleccionada. `wp` arranca a '0': antes de la
+  primera seleccion valia '1' y daba un NW falso (el u765 tambien rechaza con ph_wp, y una utilidad
+  que arranca con el motor parado se lo encontraba en S_SETUP; cazado por tb_fdd_util).
+
+**Paso 5 (codigo).** FORMAT desde el CPC: un ID por peticion (ffirst/flast); en flast se graba la
+pista entera desde el indice con el generador de z486 (modo pista de fdd_mfm_tx). El gap 3 se acorta
+hasta que la pista cabe en 6125 bytes. Se pueden formatear 10 sectores (gap <= 23).
+
+**Paso 6.** main.vhd sin la maquinaria por imagen (de 1877 a ~1290 lineas):
+* fuera floppy_scan/mfm/dsk/write/copy, req_mask, montajes falsos, tinfo_flush, mapa de pistas
+  sucias, traza y volcado. Los puertos de main se conservan para no tocar mega65.vhd ni el firmware.
+* `cpc_fdd` con arbitro: el u765 y `fdd_util` (FORMAT y COPY del menu) hacen las mismas peticiones a
+  fdc_phys. COPY: .DSK/EDSK de la otra unidad; por pista FORMAT con sus ID y luego cada sector N=2
+  (los borrados como F8; los que traen error de datos en ST2 se saltan). Imagen rara = rechazada.
+* LED: rojo = motor + actividad en los ultimos 200 ms; amarillo = solo girando (spin). Ya no hay
+  "pendiente": lo que el CPC graba esta en el disquete al acabar la orden.
+* Volcado de diagnostico del menu: ya no hace nada (se da por hecho al momento).
+* `build_core_m5.tcl`: los ficheros nuevos, como VHDL 2008. check_syntax del proyecto: OK.
+* Integracion xsim `sim/tb_fdc_u765.sv` (u765.sv real + cpc_fdd + drive_model via
+  `sim/drive_model_w.vhd`, Z80 como AMSDOS, reloj de 32 MHz): 23/23. RECAL, SEEK, READ 2 y 9
+  sectores, WRITE (1, 2 seguidos, DELETED) con relectura, READ ID, CRC mal, borrado, ND, FORMAT
+  desde el CPC + relectura E5, NW, SENSE DRIVE STATUS, NR con el motor parado. Cada escritura
+  empieza en el byte 44 del sector en la superficie (gap 2 exacto).
+
+**Resultados M5100 (2026-12-10).**
+* `tb_fdc_phys` (GHDL, pasos 3-5, con el cpc_fdd final): PASS 119/119. stat: 89 peticiones, 11
+  errores, 2 recalibrados.
+* `tb_fdd_util` (GHDL, utilidades del menu): PASS 87 checks. COPY .DSK (3 pistas, 27 sectores),
+  COPY EDSK (pista vacia saltada, sector borrado como F8, sector sin datos no se graba), imagen
+  invalida rechazada sin tocar el disco, FORMAT de 2 pistas + relectura E5, FORMAT protegido
+  rechazado. Trampa del banco: refused cae al desmarcar la opcion (correcto, como antes); el banco
+  lo miraba despues -> se guarda en `ref_seen` al terminar.
+* `tb_fdc_u765` (xsim, integracion con el u765 real): PASS 23/23.
+* Build M5100: BUILD_OK, WNS +0.339 ns, WHS +0.052 ns, 0 critical warnings.
+  `E:\CPC4MEGA65\CPC4MEGA65-CoreCPC-M5100_r6.cor` ("M5100 Disq sectores").
+
+**M5101 (v1.2, 2026-12-10): menu y version.**
+* Fuera "Dump diagnostics !!" (y su separador) del submenu de la disquetera: no queda telemetria que
+  volcar. `C_MENU_FLOPPY_DUMP` eliminado; `main_floppy_dump_en` a '0'; firmware sin
+  `CPC_OSM_FLOPPY_DUMP` (bit 4 del estado del core sin uso). Las constantes de detras bajan 2.
+* Linea de texto nueva al final del menu: " CPC4MEGA65 V1.2". OPTM_SIZE 37 -> 36 (no puede ser 37
+  ni 40: el m2mcfg de la 1.1 / 1.0 solo se comprueba por tamano y se cargaria desalineado).
+  m2mcfg nuevo de 36 bytes en `E:\CPC4MEGA65\m2mcfg-v1.2\`. Comprobado con script: 36 lineas,
+  36 grupos, cada C_MENU_* apunta a su texto. Firmware ensamblado (24617 lineas de ROM).
+* Bienvenida: "Status: v1.2 (M5101)".
+* `build_core_m5_r3.tcl`: copia del de R6 apuntada a CORE-R3.xpr del worktree.
+* VGA (foto del usuario, monitor de 10" por VGA): imagen corrida a la derecha y cortada por la
+  derecha. Numeros: salida 576p50 por scandoubler, zona activa 24 us empezando 6,125 us tras el
+  HSYNC; respecto a CEA 720x576@50 (activo de 4,89 a 31,56 us) esta casi centrada, y en vertical
+  544 lineas activas centradas en 576. Polaridad de HS/VS positiva (CEA: negativa). Ver
+  exceptions.md (crt_filter, 2026-09-06): el core oficial de la MEGA65 encuadraba igual de mal en
+  el mismo monitor. Pendiente: prueba en otro monitor antes de tocar nada. Candidatos si hiciera
+  falta: polaridad negativa en modo VGA estandar (analog_pipeline, excepcion M2M), o un
+  desplazador de sincronismo como el analog_positioner de AExp.
+* Builds M5101: R6 BUILD_OK WNS +0.335 / WHS +0.050; R3 BUILD_OK WNS +0.218 / WHS +0.051.
+  `CPC4MEGA65-CoreCPC-M5101_r6.cor` y `_r3.cor` ("v1.2 (M5101)"). Pendiente: prueba VGA en otro monitor.
+* VGA: en otro monitor la M5101 se ve bien. Confirmado (como en 2026-09-06) que el encuadre malo es
+  del monitor de 10" con modos de 50 Hz. Sin cambios en el core. Anotado en exceptions.md.

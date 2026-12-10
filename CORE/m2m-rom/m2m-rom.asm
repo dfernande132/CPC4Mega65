@@ -165,8 +165,7 @@ PREP_START      SYSCALL(enter, 1)
                 RSUB    CFM_CLEAR_BIT, 1
                 MOVE    CPC_OSM_FLOPPY_WB, R8
                 RSUB    CFM_CLEAR_BIT, 1
-                MOVE    CPC_OSM_FLOPPY_DUMP, R8
-                RSUB    CFM_CLEAR_BIT, 1
+                ; M5101 (v1.2): fuera CPC_OSM_FLOPPY_DUMP (ya no hay volcado)
 
                 SYSCALL(leave, 1)
                 XOR     R8, R8
@@ -262,18 +261,13 @@ _HCIO_E1        MOVE    R3, R4
                 RSUB    CFM_CLEAR_BIT, 1
 _HCIO_E2        MOVE    R3, R4
                 AND     0x000C, R4              ; copia/reescritura, hecha o rechazada
-                RBRA    _HCIO_E3, Z
+                RBRA    _HCIO_APPLY, Z
                 OR      0x000C, @R2
                 MOVE    CPC_OSM_FLOPPY_COPY, R8
                 RSUB    CFM_CLEAR_BIT, 1
                 MOVE    CPC_OSM_FLOPPY_WB, R8
                 RSUB    CFM_CLEAR_BIT, 1
-_HCIO_E3        MOVE    R3, R4
-                AND     0x0010, R4              ; M4052: volcado servido
-                RBRA    _HCIO_APPLY, Z
-                OR      0x0010, @R2
-                MOVE    CPC_OSM_FLOPPY_DUMP, R8
-                RSUB    CFM_CLEAR_BIT, 1
+                ; M5101 (v1.2): el bit 4 (volcado servido) ya no existe
 
                 ; --- aplicar lo pendiente, si el menu esta en pantalla ---
 _HCIO_APPLY     CMP     0, @R2                  ; hay algo pendiente?
@@ -306,16 +300,12 @@ _HCIO_A1        MOVE    R3, R4
                 RSUB    _HCIO_CLEAR, 1
 _HCIO_A2        MOVE    R3, R4
                 AND     0x000C, R4
-                RBRA    _HCIO_A4, Z
+                RBRA    _HCIO_A3, Z
                 MOVE    CPC_OSM_FLOPPY_COPY, R8
                 RSUB    _HCIO_CLEAR, 1
                 MOVE    CPC_OSM_FLOPPY_WB, R8
                 RSUB    _HCIO_CLEAR, 1
-_HCIO_A4        MOVE    R3, R4
-                AND     0x0010, R4              ; M4052
-                RBRA    _HCIO_A3, Z
-                MOVE    CPC_OSM_FLOPPY_DUMP, R8
-                RSUB    _HCIO_CLEAR, 1
+                ; M5101: el bit 4 (volcado) ya no existe
 _HCIO_A3        MOVE    0, @R2                  ; ya esta aplicado
 
 _HCIO_RET       SYSCALL(leave, 1)
@@ -485,7 +475,20 @@ CORE_IO_PEND    .BLOCK 1
 ; You need to deduct MENU_HEAP_SIZE from the actual heap size below.
 ; Example: If your HEAP_SIZE would be 29696, then you write 29696-1024=28672
 ; instead, but when doing the sanity check calculations, you use 29696
-MENU_HEAP_SIZE  .EQU 1024
+; CPC4MEGA65 M5003b: 1024 -> 1280.
+;
+; El submenu de pruebas del Milestone 5 subio OPTM_SIZE de 40 a 49, y con el la demanda de
+; este heap de 761 a 954 words: 70 de margen, contra los 263 que tenia la v1.0. La formula
+; (HELP_MENU en M2M/rom/options.asm) es
+;     19 + caracteres de OPTM_ITEMS + 1 + 3*OPTM_SIZE + 1
+;        + (vdrives + submenus + ROMs manuales + 1) * (OPTM_DX + 2)
+; y esta implementada en .research/heap.ps1, que la recalcula desde config.vhd.
+;
+; Se sube a 1280 (+256) para volver a un margen comodo de 326. El total combinado NO cambia:
+; los mismos 256 words se restan de HEAP_SIZE mas abajo, que es lo que pide el comentario
+; original. Cada word que se le da a este heap se lo quita al explorador de ficheros, asi que
+; no conviene pasarse.
+MENU_HEAP_SIZE  .EQU 1280
 
 #ifndef RELEASE
 
@@ -493,14 +496,14 @@ MENU_HEAP_SIZE  .EQU 1024
 ; this needs to be the last variable before the monitor variables as it is
 ; only defined as "BLOCK 1" to avoid a large amount of null-values in
 ; the ROM file
-HEAP_SIZE       .EQU 6144                       ; 7168 - 1024 = 6144
+HEAP_SIZE       .EQU 5888                       ; M5003b: 7168 - 1280 = 5888
 HEAP            .BLOCK 1
 
 ; in RELEASE mode: 28k of heap which leads to a better user experience when
 ; it comes to folders with a lot of files
 #else
 
-HEAP_SIZE       .EQU 28672                      ; 29696 - 1024 = 28672
+HEAP_SIZE       .EQU 28416                      ; M5003b: 29696 - 1280 = 28416
 HEAP            .BLOCK 1
 
 ; The monitor variables use 22 words, round to 32 for being safe and subtract

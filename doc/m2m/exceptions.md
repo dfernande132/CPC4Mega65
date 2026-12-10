@@ -168,6 +168,8 @@ correct and the rest garbage, identical on every attempt.
   `tinfo_lock`, idle, `image_edsk`, `image_trackinfo_dirty`, the pending request,
   `image_scan_state` for both units and `i_secinfo_valid`. Purely an observation surface;
   nothing reads it inside the module.
+* M5022: second observation output `dbg_state2` (16 bits): `i_current_drive`,
+  `sector_search_state`, `seek_state[1:0]` and `state`. Read-only, for post-hang dumps.
 
 **Why the latch is not stylistic.** The first attempt (build M4015) drove the invalidation
 straight in and **held it for ~4 us** from outside. That gave `Read fail` with an EDSK
@@ -203,6 +205,10 @@ the user then observed the *stock MEGA65 core* misframing the same way on the sa
 isolates the cause to the monitor's handling of a non-VESA 50 Hz mode, not to this core. The
 change fixed nothing observable, and a modification to a vendored third-party file has to earn
 its keep - every one of them is debt to re-apply on the next upstream update.
+
+Confirmed again on 2026-12-10 (v1.2, M5101): the same small 10" VGA monitor showed the CPC
+picture shifted right and cut at the right edge (and the Oric4MEGA65 core shifted too), while
+another monitor shows the same build correctly. No change made.
 
 Keep in mind if analog framing ever matters again (a different monitor, the R3 build): the
 measurement above still stands, the change is two constants, and it does **not** affect HDMI
@@ -418,3 +424,61 @@ tester de R3 reporta algo intermitente, este es el PRIMER sitio donde mirar, no 
 
 **Sin probar en hardware.** Todo lo que esta verificado contra un CPC 6128 real se verifico en un
 R6. En R3 la disquetera no la ha movido nadie todavia.
+
+### `M2M/MEGA65-R3.xdc` y `M2M/MEGA65-R6.xdc`: pblock de la HyperRAM (Milestone 5, 2026-12-09)
+
+**Que**: se anade el `pblock_i_hyperram` (`SLICE_X0Y200:SLICE_X7Y224`), copiado literalmente de
+la rama `develop` de MiSTer2MEGA65 (commit `a005873`, "Fix HyperRAM receive timing on MEGA65
+R3-R6"), que todavia no esta en ninguna release (sera la V2.1.0).
+
+**Por que**: el camino critico de todas nuestras builds de M5 era el de la HyperRAM del framework
+(`hr_rwds`, restriccion de 2 ns), con WNS de solo +0,035 ns en M5021. Upstream explica que sin el
+pblock la FIFO de recepcion puede quedar lejos del banco de E/S y ese retardo maximo se incumple.
+
+**Al actualizar M2M**: cuando salga la V2.1.0 este cambio ya vendra incluido; basta con no
+duplicarlo.
+
+### `M2M/QNICE` (submodulo): de `2eb27dd` a `5ccb507` (Milestone 5, 2026-12-09)
+
+El mismo commit que fija la rama `develop` de MiSTer2MEGA65. Trae los arreglos de la biblioteca
+FAT32 del monitor (fin de la cadena de clusters, comprobacion de desbordamiento de direccion de
+sector, y la escritura del buffer de sector antes de rellenarlo, que corrompia en silencio una
+escritura en curso al abrir un fichero o directorio). Lo demas son pruebas, emulador y targets de
+QNICE standalone que el framework no usa. El firmware del Shell se reensambla en cada build
+(`synth_pre.tcl`), asi que no hay ROM que regenerar a mano.
+
+### `CORE/Amstrad_MiSTer/rtl/u765/u765.sv`: unidad fisica (Milestone 5, M5100, 2026-12-09)
+
+**Que**: la unidad elegida como disquetera fisica (`ph_en`, `ph_drv`) deja de pasar por la imagen
+EDSK y por la SD. Cada sector se pide por (C,H,R,N) a `fdc_phys.vhd` y la orden **se queda
+esperando** la respuesta (estado nuevo `COMMAND_PH_WAIT`, el 45, al final del enum para no mover
+la numeracion que lee el diagnostico). Etiqueta en el codigo: `CPC4MEGA65 M5100`.
+
+- **Puertos nuevos** `ph_*`: peticion por conmutacion (`ph_req` cambia, el resto estable con
+  el; la respuesta esta cuando `ph_done == ph_req`), operacion (leer, escribir, READ ID, un ID de
+  FORMAT), C/H/R/N, cara, marca de borrado, GPL y relleno de FORMAT, cilindro presente (`ph_pcn`,
+  la cabeza lo sigue), ST2:ST1 de vuelta, marca F8 leida, el ID de READ ID, y el puerto de bytes
+  (`ph_addr` = `buff_addr`, `ph_q` un ciclo despues; `ph_we`/`ph_wd` para escribir).
+- **Lectura** (`EXEC1` -> `PH_WAIT` -> `EXEC6`): sin `EXEC2..5` (busqueda en la imagen, peticion
+  de bloque). Errores reales: MA/ND/WC y demas terminan sin datos; DE+DD entrega los datos y el
+  error sale en `EXEC8`, como en un uPD765. Datos borrados: CM en ST2; SK los salta.
+- **Escritura**: los bytes del CPC van al buffer de `fdc_phys`; al acabar el sector, `PH_WAIT`
+  hasta que esta grabado. Nada queda pendiente.
+- **Multisector**: `EXEC8` vuelve a `EXEC1` (no a `EXEC2`). Con MT solo cambia el bit 0 de H (el
+  original hace `~i_h`, que invierte los 8 bits; se deja asi para la unidad de imagen).
+- **FORMAT**: se guardan GPL y D (antes se tiraban) y la cara (`hds <= din[2]`, que el original
+  no guardaba: ahora el ST0 la refleja tambien para la unidad de imagen). Cada ID va a la unidad
+  fisica; el ultimo graba la pista. Protegido: NW sin fase de ejecucion. Sin disquete: NR.
+- **SETUP / READ ID / FORMAT sin disquete**: ST0 = 48h (NR), como un uPD765 real, solo para la
+  fisica. La de imagen conserva su 40h/05h.
+- **SENSE DRIVE STATUS**: WP = la pestana real; pista 0 y "dos caras" sin depender de una imagen.
+- **SEEK**: la fisica admite los cilindros 0..83.
+- La recarga de Track-Info (`seek_state` 3) y la busqueda de sector (`sector_search_state`) no
+  arrancan nunca para la unidad fisica (`ph_is`). `sector_ram` no se escribe con sus bytes.
+
+**Verificado** con `sim/tb_u765_phys.sv` (xsim, el u765.sv real contra un Z80 que manda ordenes
+como AMSDOS y un modelo de la unidad fisica): 24 comprobaciones, incluida la unidad de imagen
+sin cambios.
+
+**Al actualizar el u765 de MiSTer**: rehacer a mano; los cambios son locales a los estados
+citados.

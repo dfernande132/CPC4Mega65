@@ -63,6 +63,55 @@ $fl = $b[0x42]
 "actividad (ms)   : {0}" -f (U32 0x44)
 "celdas DPLL      : {0}" -f (U16 0x48)
 "flancos espurios : {0}" -f (U16 0x4A)
+
+# M5001: la mascara de peticion por cambio de pista (mapa v9 en adelante).
+# Un volcado anterior no tiene estos bytes: si se leen igual salen ceros y pareceria que el
+# experimento no hizo nada, que es justo la confusion que el numero de version evita.
+if ($ver -ge 9) {
+   ""
+   "--- M5 fase 0: mascara de peticion ---"
+   $dly = $b[0x80] -band 3
+   $dlyms = @(0, 100, 200, 400)[$dly]
+   "retardo configurado : {0} ms" -f $dlyms
+   $chg = U16 0x78
+   "cambios de pista    : {0}" -f $chg
+   "ms retenidos (total): {0}" -f (U16 0x7A)
+   "retencion mas larga : {0} ms" -f (U16 0x7C)
+   $bad = U16 0x7E
+   if ($bad -ne 0) {
+      "*** LBA->pista fallidas: {0}  <-- LA TRADUCCION ESTA MAL, no te creas nada de arriba" -f $bad
+   } else {
+      "LBA->pista fallidas : 0  (correcto)"
+   }
+   if ($dly -ne 0 -and $chg -gt 0) {
+      "coste teorico       : {0} x {1} ms = {2:N1} s" -f $chg, $dlyms, ($chg * $dlyms / 1000.0)
+      "  -> comparalo con el cronometro: si el juego NO tardo eso de mas, la opcion no llego"
+      "     al hardware y la medida no vale (leccion M4023)."
+   }
+   if ($dly -eq 0 -and $chg -gt 0) {
+      "  -> con el retardo apagado, 'cambios de pista' ya dice cuantas vueltas costaria el"
+      "     relleno perezoso de M5: {0} x 215 ms = {1:N1} s" -f $chg, ($chg * 0.215)
+   }
+}
+
+# M5006: relleno perezoso (mapa v0A en adelante), 0x81..0x86
+if ($ver -ge 0x0A) {
+   ""
+   "--- M5 live: relleno perezoso ---"
+   "pistas pedidas al disquete : {0}" -f (U16 0x81)
+   $lzf = U16 0x83
+   if ($lzf -ne 0) {
+      "*** pistas NO cargadas     : {0}  <-- tope de tiempo o lectura incompleta" -f $lzf
+   } else {
+      "pistas NO cargadas         : 0  (correcto)"
+   }
+   "espera mas larga           : {0} ms   (AMSDOS tolero 400 en la fase 0)" -f (U16 0x85)
+   # M5009b: tambien en 0x87.. aunque el volcado sea de una build que lo tenga
+   if ($b.Length -gt 0x8B) {
+      "eventos /DSKCHG (cambio)   : {0}   <-- >1 sin haber cambiado el disquete = espurios" -f (U16 0x87)
+      "invalidaciones de ok_map   : {0}" -f (U16 0x89)
+   }
+}
 ""
 "--- formateo ---"
 $wg = U32 0x4C
@@ -219,3 +268,6 @@ for ($t = 0; $t -lt 40; $t++) {
    $mark = if ($sct -eq 9) { " " } else { "<" }
    "{0,4}  {1,4}    {2,5}  {3,5}   {4,5}   0x{5:X8}  (cab. dice pista {6}) {7}" -f $t, $sct, $revs, $idc, $dtc, $seen, $trk, $mark
 }
+
+# M5018: diagnostico en vivo
+& "$PSScriptRoot\decode_diag.ps1" -dsk $dsk

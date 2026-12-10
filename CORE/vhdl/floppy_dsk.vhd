@@ -126,6 +126,81 @@ entity floppy_dsk is
       -- guardado no dice a que velocidad giraba el disco emulado, y el experimento consiste
       -- precisamente en cambiarla.
       tlm_cycles_i   : in  std_logic_vector(15 downto 0) := x"0FA0";
+
+      -- CPC4MEGA65 M5001: LA MASCARA DE PETICION POR CAMBIO DE PISTA (fase 0 del Milestone 5).
+      --
+      -- Son cinco registros nuevos en 0x78..0x80 del bloque global, y este modulo se toca SOLO
+      -- para publicarlos: la logica entera vive en main.vhd (mask_proc). Se documenta aqui
+      -- porque el mapa de telemetria es un contrato versionado -la version sube a 0x09- y quien
+      -- lea un volcado antiguo tiene que poder saber que estos bytes no existian.
+      --
+      -- QUE MIDE CADA UNO:
+      --   tlm_trkchg  cambios de pista vistos por la mascara. Es la cuenta de vueltas de disco
+      --               que costaria la lectura bajo demanda de M5, y ademas es el UNICO
+      --               instrumento que ve a los trackloaders: el analisis del directorio CP/M
+      --               dice que Prince de Perse toca 1 pista, y ocupa el disco entero.
+      --   tlm_maskms  milisegundos totales retenidos. Contra el cronometro dice si el
+      --               instrumento esta actuando de verdad (leccion de M4023: "identico" es
+      --               tambien la firma de "no se aplico ningun cambio").
+      --   tlm_maskmx  la retencion mas larga, en ms.
+      --   tlm_lbabad  traducciones LBA->pista que no convergieron. TIENE QUE SER 0; si no lo
+      --               es, la traduccion esta mal y no hay que creerse nada de lo demas.
+      --   tlm_dlycfg  el retardo configurado en ESTE volcado. No es opcional: sin el, dentro de
+      --               un mes un .dsk de esta tanda es indistinguible de uno normal. Mismo
+      --               criterio que tlm_cycles_i de M4058.
+      tlm_trkchg_i   : in  std_logic_vector(15 downto 0) := (others => '0');
+      tlm_maskms_i   : in  std_logic_vector(15 downto 0) := (others => '0');
+      tlm_maskmx_i   : in  std_logic_vector(15 downto 0) := (others => '0');
+      tlm_lbabad_i   : in  std_logic_vector(15 downto 0) := (others => '0');
+      tlm_dlycfg_i   : in  std_logic_vector(1 downto 0)  := "00";
+      -- M5006 (mapa v0x0A), 0x81..0x86: contadores del relleno perezoso.
+--   tlm_lzreq   pistas pedidas a la lectura fisica por la mascara
+--   tlm_lzfail  pistas que NO quedaron cargadas (tope de tiempo o lectura incompleta)
+--   tlm_lzmax   la espera mas larga de una peticion, en ms
+tlm_lzreq_i    : in  std_logic_vector(15 downto 0) := (others => '0');
+tlm_lzfail_i   : in  std_logic_vector(15 downto 0) := (others => '0');
+tlm_lzmax_i    : in  std_logic_vector(15 downto 0) := (others => '0');
+-- M5009b, 0x87..0x8A: eventos de "disquete cambiado" vistos por /DSKCHG, e invalidaciones
+-- totales de ok_map. Diagnostico de la perdida de escrituras en modo live.
+-- M5018: instantaneo y anillo de eventos del diagnostico (bytes 87..197 del bloque: 0x8B..0xF9; NO pasar de 0xFF: el 0x100 es la Track-Info de la pista 0).
+tlm_ext_i      : in  std_logic_vector(967 downto 0) := (others => '0');
+tlm_dchg_i     : in  std_logic_vector(15 downto 0) := (others => '0');
+tlm_okclr_i    : in  std_logic_vector(15 downto 0) := (others => '0');
+-- M5001: escribe SOLO el bloque de telemetria, sin recorrer el disco. Ver DS_IDLE.
+      tlm_req_i      : in  std_logic := '0';
+
+      -- CPC4MEGA65 M5005: ARRANQUE SIN BORRAR, para el modo una pista de M5.
+      --
+      -- start_i hace DOS cosas: borra el buffer entero (DS_CLEAR) y pone la maquina a
+      -- trabajar. En modo una pista solo queremos la segunda, porque el resto de la imagen
+      -- tiene que sobrevivir.
+      --
+      -- EL FALLO QUE ESTO ARREGLA: la fase 1 se construyo simplemente NO emitiendo start_i,
+      -- y asi floppy_dsk se quedaba en DS_IDLE ignorando todos los bytes que le llegaban. La
+      -- mecanica leia la pista -se oia- pero nadie recogia los datos, y el volcado salia con
+      -- trk_written = 0 y el mapa vacio. Medido en hardware, build M5004.
+      --
+      -- Con one_start_i se entra directamente a DS_RUN: no se borra nada, no se reescribe la
+      -- cabecera de disco, y NO se toca el nonce ni los contadores acumulados.
+      one_start_i    : in  std_logic := '0';
+
+      -- CPC4MEGA65 M5003: INVALIDAR EL MAPA DE PISTAS LEIDAS (invariante I6 del diseno).
+      --
+      -- Hasta ahora ok_map solo se borraba al empezar un recorrido completo (start_i), y eso
+      -- bastaba porque el buffer se llenaba entero de una vez. Con la lectura por pistas de M5
+      -- deja de bastar: hay operaciones que cambian el DISQUETE por fuera del u765 y dejan el
+      -- buffer describiendo un disco que ya no existe.
+      --
+      -- El escenario, que sale de una observacion del usuario ("yo formateo con la M4 y me
+      -- deja el disco formateado"): se leen unas pistas, se formatea el disquete desde el
+      -- menu, el buffer sigue marcandolas presentes CON EL CONTENIDO ANTIGUO, el CPC escribe
+      -- en una, y la reescritura por pistas RESTAURA datos viejos sobre un disco recien
+      -- formateado. Hoy es inocuo; con relleno perezoso deja de serlo.
+      --
+      -- Lo dispara main.vhd en tres casos: cambio de disquete (/DSKCHG), fin de FORMAT WHOLE
+      -- DISK y fin de COPY IMAGE TO DISK.
+      ok_clr_i       : in  std_logic := '0';
+
       tlm_starts_i   : in  std_logic_vector(7 downto 0);
       tlm_refus_i    : in  std_logic_vector(7 downto 0);
 
@@ -293,7 +368,7 @@ begin
       -- envolvian a 0 y 1, devolviendo las letras de "CPCTLM" (0x43 = 67, 0x50 = 80). Es
       -- EXACTAMENTE el desbordamiento de M4029, en el mismo fichero y con la misma variable,
       -- por ampliar la telemetria sin ensanchar el indice. Con 127 hay sitio para el doble.
-      variable tix  : integer range 0 to 127;
+      variable tix  : integer range 0 to 255;
    begin
       if rising_edge(clk_i) then
          we_r <= '0';
@@ -310,6 +385,13 @@ begin
             state   <= DS_IDLE;
             hdr_idx <= (others => '0');
          else
+            -- M5003: la invalidacion va FUERA del case y antes que el, para que valga sea
+            -- cual sea el estado. Si estuviera dentro de DS_IDLE, un /DSKCHG llegado a mitad
+            -- de un recorrido se perderia - y ese es justo el momento en que mas importa.
+            if ok_clr_i = '1' then
+               ok_map <= (others => '0');
+            end if;
+
             case state is
 
                when DS_IDLE =>
@@ -321,6 +403,34 @@ begin
                      ok_map      <= (others => '0');   -- M4033
                      fin_pend    <= '0';
                      state       <= DS_CLEAR;
+                  -- M5005: modo una pista. A DS_RUN directamente: ni DS_CLEAR (que borraria
+                  -- la imagen) ni DS_DISKHDR (que reescribiria la cabecera de disco). Los
+                  -- contadores NO se reinician: ok_map tiene que acumular las pistas que se
+                  -- vayan leyendo, que es justo para lo que sirve.
+                  elsif one_start_i = '1' then
+                     fin_pend <= '0';
+                     state    <= DS_RUN;
+                  -- CPC4MEGA65 M5001: ESCRIBIR SOLO EL BLOQUE DE TELEMETRIA, SIN RECORRIDO.
+                  --
+                  -- Hasta ahora DS_TLM solo se alcanzaba al TERMINAR una lectura de las 40
+                  -- pistas, asi que la telemetria solo salia del core si habia un disquete
+                  -- fisico dentro y se leia entero. Para la fase 0 de M5 eso no vale: el
+                  -- experimento se hace con una imagen de la SD y sin tocar la disquetera, y
+                  -- los contadores de la mascara (main.vhd) se quedarian sin camino de salida.
+                  --
+                  -- Con tlm_req_i se escriben los 77 bytes del bloque global sobre la cabecera
+                  -- del buffer y nada mas: no se borra la imagen (DS_CLEAR no corre), no se
+                  -- toca ninguna pista y el nonce SI avanza, que es lo que permite distinguir
+                  -- dos volcados seguidos.
+                  --
+                  -- CUIDADO: estampa 0x34..0x80 de la cabecera. En un .dsk "MV" estandar esa
+                  -- zona no se usa, pero en un EDSK es la tabla de tamanos por pista y lo deja
+                  -- inservible - es el dano 2 que M4031 documenta en main.vhd. Usar DSK
+                  -- estandar y copias desechables.
+                  elsif tlm_req_i = '1' then
+                     nonce   <= nonce + 1;
+                     hdr_idx <= (others => '0');
+                     state   <= DS_TLM;
                   end if;
 
                when DS_CLEAR =>
@@ -414,6 +524,15 @@ begin
                      fin_pend <= '0';
                      hdr_idx  <= (others => '0');
                      state    <= DS_TLM;
+                  -- M5007: en modo live floppy_dsk NUNCA vuelve a DS_IDLE (se queda en DS_RUN
+                  -- esperando la pista siguiente), asi que tlm_req_i se perdia y el volcado
+                  -- salia SIN bloque de telemetria (medido en hardware, M5006). Mismo
+                  -- efecto que en DS_IDLE; DS_TLM acaba en DS_IDLE y la siguiente pista pedida
+                  -- vuelve a DS_RUN con one_start_i.
+                  elsif tlm_req_i = '1' then
+                     nonce   <= nonce + 1;
+                     hdr_idx <= (others => '0');
+                     state   <= DS_TLM;
                   end if;
 
                -- Bloque de informacion de pista: 256 bytes. Se escribe al final porque hasta
@@ -512,7 +631,7 @@ begin
                   tix    := to_integer(hdr_idx);
                   case tix is
                      when 0 to 5 => data_r <= C_TLM_SIG(tix);          -- "CPCTLM"
-                     when 6      => data_r <= x"08";                   -- version del mapa (M4052)
+                     when 6      => data_r <= x"0A";                   -- version del mapa (M5006)
                      when 7      => data_r <= std_logic_vector(nonce);
                      when 8      => data_r <= std_logic_vector(wr_count(7 downto 0));
                      when 9      => data_r <= std_logic_vector(wr_count(15 downto 8));
@@ -592,10 +711,35 @@ begin
                       when 65     => data_r <= tlm_blind_i(15 downto 8);
                      when 66     => data_r <= tlm_cycles_i( 7 downto 0);   -- M4058
                      when 67     => data_r <= tlm_cycles_i(15 downto 8);
+                     -- M5001, 0x78..0x80: la mascara de peticion (ver los puertos arriba).
+                     -- Un volcado con version de mapa < 0x09 NO tiene estos bytes.
+                     when 68     => data_r <= tlm_trkchg_i( 7 downto 0);
+                     when 69     => data_r <= tlm_trkchg_i(15 downto 8);
+                     when 70     => data_r <= tlm_maskms_i( 7 downto 0);
+                     when 71     => data_r <= tlm_maskms_i(15 downto 8);
+                     when 72     => data_r <= tlm_maskmx_i( 7 downto 0);
+                     when 73     => data_r <= tlm_maskmx_i(15 downto 8);
+                     when 74     => data_r <= tlm_lbabad_i( 7 downto 0);
+                     when 75     => data_r <= tlm_lbabad_i(15 downto 8);
+                     when 76     => data_r <= "000000" & tlm_dlycfg_i;
+                     -- M5006, 0x81..0x86
+                     when 77     => data_r <= tlm_lzreq_i(7 downto 0);
+                     when 78     => data_r <= tlm_lzreq_i(15 downto 8);
+                     when 79     => data_r <= tlm_lzfail_i(7 downto 0);
+                     when 80     => data_r <= tlm_lzfail_i(15 downto 8);
+                     when 81     => data_r <= tlm_lzmax_i(7 downto 0);
+                     when 82     => data_r <= tlm_lzmax_i(15 downto 8);
+                     when 83     => data_r <= tlm_dchg_i(7 downto 0);     -- M5009b
+                     when 84     => data_r <= tlm_dchg_i(15 downto 8);
+                     when 85     => data_r <= tlm_okclr_i(7 downto 0);
+                     when 86     => data_r <= tlm_okclr_i(15 downto 8);
+                     when 87 to 197 =>
+                        -- M5018: diagnostico en vivo (ver main.vhd, trace_proc)
+                        data_r <= tlm_ext_i((tix - 87) * 8 + 7 downto (tix - 87) * 8);
                      when others => data_r <= x"00";
                   end case;
 
-                  if hdr_idx = 67 then
+                  if hdr_idx = 197 then
                      -- M4024: volver a REPOSO, no a DS_RUN. Si no, una segunda lectura no
                      -- vuelve a pasar por DS_IDLE: no se limpia la imagen, no se renueva el
                      -- nonce y los contadores se acumulan. El volcado B de M4023 salio con

@@ -490,7 +490,18 @@ begin
                   end if;
 
                when CP_V_SIDE =>
-                  if rd_data /= x"00" then
+                  -- M5010b: en REESCRITURA no se valida una pista que no esta en ok_i. Nunca
+                  -- se va a escribir (wb_todo exige sucia Y leida entera), y en modo live la
+                  -- mayoria de las pistas no se han leido NUNCA: su Track-Info sigue siendo el
+                  -- relleno 0xE5 del borrado, la cara "vale" 0xE5 y el copiador rechazaba TODA
+                  -- la reescritura con el codigo 2 (dos caras). Medido en hardware con M5009:
+                  -- 2 disparos del automatico, 2 rechazos, nada grabado. Se marca como sin
+                  -- formatear, que es el camino de salto que ya existe (M4051).
+                  if mode_wb_i = '1' and
+                     (to_integer(v_trk) > 39 or ok_i(minimum(to_integer(v_trk), 39)) = '0') then
+                     trk_fmt(to_integer(v_trk)) <= '0';
+                     state <= CP_V_NEXT;
+                  elsif rd_data /= x"00" then
                      err_r <= x"2"; state <= CP_REFUSED;
                   else
                      addr_r  <= v_off(17 downto 0) + to_unsigned(C_T_NSEC, 18);

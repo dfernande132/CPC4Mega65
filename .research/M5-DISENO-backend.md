@@ -1,200 +1,336 @@
-# M5 — Diseño del backend físico: la pista bajo demanda
+# M5 — La disquetera física en vivo: diseño cerrado
 
-Borrador para discutir. **No hay RTL escrito ni voy a escribirlo hasta que esto se apruebe.**
+**Rama `dev-m5`, base `9eb151d`. Propuesta para revisar. No hay RTL escrito.**
+
+Objetivo, en tus palabras: *"que lea cuando se hace un CAT o que se cargue algo con el LOAD,
+no como ahora, que tenemos que leer el disco entero al principio"*, sin perder la lectura de
+`.dsk` desde la SD.
 
 ---
 
-## 1. La topología real, que no es la que creíamos
+## 1. La propuesta en una página
 
-Estuve dos sesiones hablando de "sustituir el `u765`". Al mirar dónde salen de verdad los
-bloques, la costura está en otro sitio. `mega65.vhd:308-310`:
-
-> *"Buffers de imagen de disco: RAM solo-QNICE, una por unidad. **El firmware carga la
-> imagen entera aquí al montarla y luego sirve los bloques que pide el `u765` desde RAM**,
-> en vez de ir a la SD en tiempo real."*
-
-O sea, el camino completo de hoy es:
+**Relleno perezoso por pista.** El `u765` no se toca. Lo único que cambia es *cuándo* se
+rellena cada pista del buffer de montaje: hoy las 40 al montar, con esto la que haga falta
+cuando haga falta.
 
 ```
-CPC  <->  u765  <--sd_lba/sd_rd-->  vdrives  <->  firmware QNICE  <->  buffer 256 KB (BRAM)
-                                                                              ^
-                                                        floppy_dsk (puerto B) |
-                                                                              |
-                          floppy_scan -> floppy_mfm -> disquetera física -----+
-```
-
-El `u765` **nunca toca la SD ni la disquetera**. Pide bloques y el firmware se los da del
-buffer. Y `floppy_dsk` ya escribe en ese mismo buffer por el puerto B.
-
-**Consecuencia: no hay que tocar el `u765`.** Lo único que hay que cambiar es *cuándo* se
-rellena cada pista del buffer. Hoy: las 40 al montar. Propuesta: la que haga falta, cuando
-haga falta.
-
-## 2. La arquitectura propuesta: relleno perezoso por pista
-
-```
-  el u765 pide un bloque de la pista T
+  el u765 pide el TrackInfo de la pista T   (lo hace solo, tras cada seek)
             |
             v
-    ¿está T en el buffer?  --si-->  servir desde RAM        (como hoy, microsegundos)
+    ¿está T en el buffer?  --si-->  servir desde RAM        (microsegundos)
             |
             no
             v
-    pedir al RTL "lee la pista T"  ->  seek + 1..2 vueltas  (200..430 ms)
-    floppy_scan/floppy_mfm la decodifican
-    floppy_dsk la escribe en el buffer, marca T presente
+    leer T del disco físico  ->  1 vuelta (~215 ms)
+    floppy_mfm la decodifica, floppy_dsk la escribe en el buffer, T pasa a presente
             |
             v
-    ahora sí: servir desde RAM
+    servir desde RAM
 ```
 
-Lo que cumple el objetivo declarado: **`CAT` lee una o dos pistas, `LOAD` lee las que
-necesite, y montar no lee nada.**
+**Por qué el `u765` no se toca:** no habla con la SD ni con la disquetera. Pide bloques y el
+firmware QNICE se los sirve del buffer de 256 KB en BRAM (`mega65.vhd:308-310`). Y
+`floppy_dsk` ya escribe en ese mismo buffer por el puerto B. La costura está entre el
+firmware y el buffer, no en el FDC.
 
-### Por qué esto no es lo que M4018 descartó
+**El grueso del trabajo es firmware QNICE**, no RTL.
 
-M4018 midió *"el `CAT` falla ya con 100 ms de retardo **por bloque**"*. La diferencia:
+## 2. Por qué es viable: lo que está medido
 
-| | M4018 | Esta propuesta |
+| Pregunta | Respuesta | Cómo se supo |
 |---|---|---|
-| Qué se retrasa | **todos** los bloques | sólo el **primero de cada pista** |
-| Bloques por `CAT` | decenas | 1-2 pistas |
-| Coste acumulado | segundos | 200-430 ms por pista nueva |
+| ¿Tolera AMSDOS esperas largas? | **Sí, ≥ 410 ms** | Test de estrés M4058: disco a 150 RPM, Bruce Lee carga (31 s → 53 s) |
+| ¿Aborta el `u765` si el firmware tarda? | **No, espera indefinidamente** | `u765.sv:1224-1276`: el decremento de `i_timeout` vive dentro de la rama `!sd_busy_sector`, así que el contador de overrun se congela durante la espera |
+| ¿Hay que construir anticipación? | **No, ya existe** | `u765.sv:570-605`: tras cada seek, `seek_state 3` pide el TrackInfo de la pista nueva **desde el reposo**, antes de que llegue ningún READ |
+| ¿Cuántas pistas toca un juego? | **6-16 de 40** | Directorio CP/M de las 26 imágenes (`scratchpad/pistas.ps1`) |
+| ¿Se puede corromper por bloques no alineados? | **No** | El `u765` hace read-modify-write (`EXEC5`/`EXEC7`), que preserva lo que el CPC no toca |
+| ¿Se puede volcar al disco una pista mal leída? | **No** | `floppy_copy.vhd:330-333`: `wb_blk` bloquea la reescritura si `ok = 0` |
 
-El retardo no desaparece: se cobra una vez por pista en vez de una vez por bloque.
+## 3. Lo que gana el usuario
 
-### Lo que hace falta medir antes de construirlo, y no está medido
+| Disco | Pistas usadas | Coste perezoso | Pre-lectura de hoy |
+|---|---|---|---|
+| Bomb Jack | 6 / 42 | **1,5 s** | 9,0 s |
+| Batman The Movie | 9 / 43 | **2,1 s** | 9,2 s |
+| Bruce Lee | 11 / 40 | **2,6 s** | 8,6 s |
+| Ghosts 'N' Goblins | 15 / 40 | **3,4 s** | 8,6 s |
+| Green Beret | 16 / 40 | **3,7 s** | 8,6 s |
+| CP/M Plus (disco lleno) | 39 / 40 | 8,6 s | 8,6 s |
 
-**Aviso importante: el test de estrés de hoy NO valida esta arquitectura.** Midió que
-AMSDOS aguanta 410 ms de espera **rotacional dentro del `u765`** (estado `RW_DATA_EXEC3`,
-con el FDC ocupado y su modelo girando). Aquí la espera es distinta: el `u765` queda
-bloqueado esperando un **bloque** (`buff_wait`), que es otro estado y probablemente otro
-timeout de AMSDOS.
+Un juego gana 5-6 segundos. Un disco lleno empata **en el acumulado**, pero esa no es la
+comparación que importa:
 
-Son dos esperas en sitios distintos del protocolo y no hay derecho a suponer que el límite
-es el mismo.
+* **Hoy**: 8,6 s siempre, al montar, aunque sólo quieras hacer `CAT`.
+* **Con esto**: 0,2 s para un `CAT`; después, sólo lo que uses. Y lo ya leído se queda en el
+  buffer, así que la segunda pasada es gratis.
 
-→ **El instrumento 2 (retardo selectivo del TrackInfo) vuelve a ser decisivo, no
-refinamiento.** Mide exactamente esto: una espera adicional sólo al cambiar de pista.
-Con 400 ms de retardo más la rotación, se está probando el caso peor de esta arquitectura.
+**Límite conocido de esta tabla:** cuenta sólo las pistas que el directorio CP/M declara.
+Prince de Perse sale con 1 pista y Dynamite 4 con 1, ocupando ambos el disco entero: son
+trackloaders que leen por firmware fuera del sistema de ficheros. **Las cifras son un límite
+inferior**, y por eso el instrumento 3 sigue mereciendo la pena — es el único que los ve.
 
-Mientras no se mida, esta propuesta está *sin validar*, y decirlo ahora es más barato que
-descubrirlo con el RTL escrito.
+## 4. Presupuesto de latencia
 
-## 3. Presupuesto de latencia
-
-| Concepto | Coste | Nota |
+| Concepto | Sin seguimiento de cabeza | Con seguimiento |
 |---|---|---|
-| Seek | 3 ms × pistas | `floppy_phys.vhd:89`, `C_STEPRATE_CYC` |
-| Asentamiento | 15 ms | `C_SETTLE_CYC` |
-| Primera vuelta | 200 ms | localizar y leer todos los sectores |
-| Segunda vuelta | 200 ms | sólo si faltan sectores (`expect_i`, M4022) |
-| **Peor caso realista** | **~430 ms** | seek de 10 pistas + 2 vueltas |
-| **Caso bueno** | **~215 ms** | misma pista de la última vez, 1 vuelta |
+| Seek físico | 3 ms × pistas | ya hecho, en paralelo |
+| Asentamiento | 15 ms | ya hecho |
+| Una vuelta | 200 ms | 200 ms |
+| **Peor caso** | **~430 ms** | **~215 ms** |
 
-El motor ya está en marcha (el CPC lo enciende), así que el arranque de 1 s no entra salvo
-en el primer acceso.
+El `u765` hace el seek paso a paso temporizado (`fast => '0'`, `main.vhd:1467`). Si
+`floppy_phys` sigue ese movimiento en paralelo, cuando llegue la petición de TrackInfo la
+cabeza ya está colocada. Eso mete el peor caso **por debajo de los 410 ms demostrados**, en
+vez de justo por encima.
 
-## 4. Componentes
+Segunda vuelta (+200 ms) sólo si faltan sectores, que es la lógica de `expect_i` (M4022) y ya
+existe.
 
-### 4.1 Mapa de pistas presentes (nuevo, pequeño)
+## 5. Componentes
 
-40 bits, uno por pista: "esta pista ya está en el buffer". Muy parecido a `ok_map_o` de
-`floppy_dsk`, que ya existe y ya se usa como permiso de la reescritura por pistas. Se vacía
-al cambiar de disquete (`f_diskchanged_i`) y al desmontar.
+| # | Qué | Dónde | Tamaño |
+|---|---|---|---|
+| 1 | Mapa de pistas presentes (40 bits) + invalidación | RTL nuestro | pequeño; `ok_map_o` ya es casi esto |
+| 2 | Modo "lee sólo la pista T" | `floppy_scan.vhd` | cambio de secuenciador, no de decodificación |
+| 3 | **Enmascarado de `sd_rd`/`sd_wr` mientras la pista falte** | `main.vhd` / `mega65.vhd` | **el mecanismo clave — ver §5.1** |
+| 4 | Disparo de la lectura y traducción LBA→pista | RTL nuestro (o el hook ya existente) | mediano |
+| 5 | Seguimiento de cabeza (opcional, §4) | `floppy_phys` + `pcn` del `u765` | amplía una excepción existente |
+| 6 | Árbitro de la cabeza | ver §7 | mediano |
 
-### 4.2 Orden "lee la pista T" (modificación de `floppy_scan`)
+**Qué NO cambia:** `floppy_mfm`, `floppy_write`, `floppy_copy`, el `u765`, **M2M**, y el
+camino de las imágenes desde la SD. Si la unidad no es la física, no pasa nada distinto de
+hoy — tu restricción se cumple por construcción.
 
-Hoy `floppy_scan` barre las 40 pistas de corrido. Hace falta un modo "una pista, ésta, y
-avisa al terminar". Es un cambio de secuenciador, no de decodificación: `floppy_mfm` no se
-toca.
+### 5.1 Cómo se retrasa la petición SIN tocar M2M
 
-### 4.3 El firmware QNICE: la espera
+El sistema de vdrives vive en el framework: `M2M/rom/vdrives.asm`, llamado desde
+`HANDLE_IO` (`shell.asm:179`). O sea que **quien sirve los bloques al `u765` es el Shell de
+M2M, no nuestro firmware**. La conclusión natural sería que hay que modificar M2M para que
+espere. No hace falta, por dos razones.
 
-Cuando llega una petición de bloque de una pista ausente y la unidad es la física: disparar
-la lectura, **no acusar todavía**, y acusar cuando la pista esté. Es el punto donde M4018
-metía su retardo artificial, o sea que el sitio ya está identificado.
+**Primera: la petición se puede retener antes de que el Shell la vea.** Las señales
+`qnice_sd_rd` / `qnice_sd_wr` salen del `u765`, pasan por `main.vhd` y llegan a `vdrives`
+(`mega65.vhd:546-551`). Son **cables nuestros**. Basta con enmascararlas mientras la pista
+pedida no esté en el buffer:
 
-Aquí está el grueso del trabajo, y es firmware, no RTL.
+> **Dónde exactamente: `main.vhd`, en dominio core, ANTES del CDC.** El cruce
+> `main → qnice` es `i_cdc_u765_main2qnice` (`main.vhd:1540-1555`) y se alimenta de
+> `u765_sd_rd` / `u765_sd_wr` / `u765_sd_lba`, todas en `clk_main_i`. Enmascarar ahí tiene
+> tres ventajas: el mapa de presentes vive en el mismo dominio que `floppy_phys`,
+> `floppy_mfm` y `floppy_scan` (cero CDC nuevo); `u765_sd_lba` *"se fija en el MISMO ciclo
+> que sd_rd/sd_wr"* (comentario de `main.vhd:1534`), así que la pista se puede traducir en
+> el instante de decidir; y **`mega65.vhd` no se toca**, lo que evita chocar con la v1.1
+> del flicker-free, que toca `clk.vhd` y `mega65.vhd`.
 
-### 4.4 Escritura
+```
+  u765  --sd_rd-->  [máscara: ¿está la pista?]  --sd_rd-->  vdrives (M2M)  -> Shell
+                            |  no
+                            v
+                    dispara la lectura física de esa pista
+```
 
-Cuando el CPC escribe, el `u765` hace `sd_wr` → el firmware escribe al buffer y marca la
-pista sucia. **La reescritura por pistas de M4 ya hace el resto** (manual y automática).
-No hay trabajo nuevo, sólo conectar el disparo.
+El Shell **nunca llega a ver la petición**, así que no hay nada que enseñarle a esperar. El
+`u765` se queda con `sd_busy_sector = 1` esperando un ack que no llega, y eso ya sabemos que
+tolera indefinidamente (§2, traza en el apéndice). Cuando la pista está cargada se levanta la
+máscara, el Shell atiende como siempre y lee del buffer, que ya tiene los datos buenos.
 
-### 4.5 Qué NO cambia
+Es el mismo punto donde M4018 insertaba su retardo artificial, sólo que condicionado a la
+presencia de la pista en vez de a un temporizador.
 
-`floppy_mfm`, `floppy_phys`, `floppy_write`, `floppy_copy`, el `u765`, `vdrives` y el camino
-de las imágenes desde la SD. Esa última es una restricción tuya y esta arquitectura la
-respeta por construcción: si la unidad no es la física, no pasa nada distinto de hoy.
+**Segunda: si hiciera falta tiempo de CPU, el enganche ya existe.** `HANDLE_CORE_IO` es la
+excepción `core-io-hook` que este proyecto ya tiene documentada (tomada de AExp) y que se
+llama en **cada** iteración de `HANDLE_IO`, justo antes del bucle de vdrives
+(`shell.asm:_HANDLE_IO_0`). Da una rodaja de tiempo en el bucle principal y también en los
+bucles de espera bloqueantes.
 
-## 5. Clases de defecto que hay que impedir desde el diseño
+**Conclusión: cero excepciones nuevas al framework.** M2M se queda intacto, que es
+exactamente la disciplina de AExp — su excepción 7 (`floppy-pins`) routea los pines
+*board top → core*, dejando `framework.vhd` sin tocar.
 
-Robadas de la disciplina de propiedad de AExp, que nombra las suyas explícitamente:
+#### Por qué el enmascarado es seguro sobre estas señales
 
-1. **Servir una pista que no se leyó entera.** Si una pista da errores de CRC persistentes,
-   el buffer tiene datos parciales. Hay que distinguir "presente y completa" de "presente y
-   con huecos", y decidir qué se le dice al `u765` — probablemente un error de CRC honesto
-   en vez de datos inventados. `floppy_mfm` ya publica esa información por pista.
-2. **Servir la pista de otro disquete.** Un cambio de disco sin invalidar el mapa entrega
-   datos del anterior. `f_diskchanged_i` existe y es la señal correcta; el fallo sería no
-   usarla.
-3. **Servir la pista equivocada.** El número de pista que pide el `u765` sale de un LBA;
-   traducirlo mal da datos de otra pista sin ningún síntoma visible. Es la misma clase que
-   el `unsigned * natural` que ya costó "un disco que se leía sin errores y salía vacío".
-4. **Escribir al disco lo que nunca se leyó.** La reescritura por pistas sólo debe tocar
-   pistas marcadas presentes y completas; el permiso ya existe (`ok_i` en `floppy_copy`).
+El handshake `fdc` ↔ `sdcontrol` es de **niveles mantenidos hasta el acuse**, no de pulsos
+(`DECISIONES.md`, análisis de dominios de M2; y en el código: `sd_rd` sólo baja con
+`ack[5:4] == 2'b10`, `u765.sv:287-291`). Un nivel se puede retener y soltar sin perder la
+petición; un pulso no. Esto es lo que hace viable el mecanismo, y hay que reverificarlo si
+alguna vez se toca ese handshake.
 
-## 6. Fases con criterio de verificación
+#### PLAN B: tocar M2M (decidido: sólo si el enmascarado se atasca)
+
+Acordado con el usuario el 2026-09-21: **plan A el enmascarado, plan B modificar
+`vdrives.asm`** para que el Shell sepa esperar. El plan B costaría una excepción nueva en
+`doc/m2m/exceptions.md` y haría el framework más difícil de actualizar, así que sólo se
+activa con causa. Los disparadores, pre-registrados para que la decisión no sea a ojo:
+
+| Disparador | Qué lo delataría |
+|---|---|
+| El Shell pierde peticiones al soltar la máscara | el `u765` se queda colgado con `sd_busy_sector = 1` y el CPC no avanza |
+| Hace falta distinguir el tipo de bloque y el LBA no basta | no se puede saber si una petición es de TrackInfo o de sector sin mirar `sd_buff_type`, que es interno del `u765` |
+| El bucle de vdrives reacciona mal a una petición retenida y liberada | mount o cambio de imagen se rompen |
+
+#### Tres salvaguardas obligatorias en el plan A
+
+**S1. Dejar pasar siempre el escaneo de montaje.** El `u765` pide el LBA 0 con
+`sd_rd_mount` (§5.2). Si se enmascara, el disco no monta nunca. La máscara sólo puede
+aplicarse a peticiones que se traduzcan a una pista concreta.
+
+**S2. La traducción LBA→pista se hace una vez y se comprueba** (invariante I4). Enmascarar
+la petición equivocada cuelga la máquina o sirve otra pista.
+
+**S3. EL ENMASCARADO NECESITA TOPE DE TIEMPO.** Si la lectura física no termina nunca — sin
+disquete, error de recalibrado, motor que no arranca — la máscara no se levanta, el `u765`
+espera indefinidamente (que es justo lo que lo hacía viable) y **el CPC se cuelga sin salida**.
+
+Este proyecto ya cometió exactamente este fallo una vez, en `floppy_write.vhd:175-193`
+(M4052):
+
+> *"W_WAIT_IDX espera un pulso de índice para arrancar la pista en el sitio bueno. Sin
+> disquete ese pulso NO LLEGA NUNCA: el motor gira, el plato no. Y no había salida - ni por
+> tiempo ni por cancelación. La cadena entera se quedaba parada … Motor girando hasta que el
+> usuario lo desmarcase a mano."*
+
+La solución de entonces sirve ahora: un tope de 1 s (cinco vueltas, imposible de confundir
+con un motor lento) y una salida por la vía de error que ya existe. Al expirar, se levanta la
+máscara y el Shell sirve lo que haya en el buffer; el `u765` leerá una pista vacía y dará un
+error honesto al CPC, que es lo que hace un disquete ilegible de verdad. **Nunca un cuelgue.**
+
+### 5.2 Montar sigue siendo barato: el escaneo sólo lee 512 bytes
+
+Comprobado en `u765.sv:477-521`: al montar, `image_scan_state` lee **únicamente el primer
+bloque** (`sd_rd_mount`, LBA 0) y de ahí saca la firma (`'M'`/`'E'`), el número de pistas
+(0x30), las caras (0x31) y el tamaño de pista (0x33); los offsets de las 40 pistas los
+**calcula aritméticamente** (`i_track_offset + i_track_size`).
+
+**No lee ni una Track-Info ni un byte de datos.** Así que montar no dispara ninguna lectura
+física: basta con que los primeros 512 bytes del buffer tengan una cabecera de disco válida,
+que `floppy_dsk` ya sabe escribir (`DS_DISKHDR`) sin tocar el disquete.
+
+Es lo que hace viable el relleno perezoso. Si el escaneo hubiese recorrido las cabeceras de
+pista, montar habría cargado el disco entero y no habría nada que hacer.
+
+## 6. Invariantes de seguridad
+
+**I1. La unidad de carga es la pista completa: Track-Info y datos, nunca sólo la cabecera.**
+Si se cargase sólo el TrackInfo, el `u765` creería conocer la pista con los datos a cero, y
+una escritura del CPC entraría sobre ceros con `ok = 1`. Es la única forma de romper I2.
+
+**I2. No se vuelca al disco ninguna pista que no se haya leído entera.** Ya implementado:
+`wb_blk` (`floppy_copy.vhd:332`).
+
+**I3. Un cambio de disco vacía el mapa de presentes.** `f_diskchanged_i` existe; el fallo
+sería no usarla y servir pistas del disquete anterior.
+
+**I4. El número de pista que pide el `u765` se traduce una sola vez y se comprueba.**
+Traducir mal un LBA sirve otra pista sin ningún síntoma — la misma clase que el
+`unsigned * natural` que costó *"un disco que se leía sin errores y salía vacío"*.
+
+**I5. Una pista cargada con huecos se marca presente-pero-incompleta**, no presente a secas.
+`floppy_mfm` ya publica por pista los CRC fallidos y qué sectores faltan.
+
+**I6. Toda operación que modifique el disquete por fuera del `u765` invalida el mapa de
+presentes.** Son `FORMAT WHOLE DISK !!` y `COPY IMAGE TO DISK !!`, las dos del menú.
+
+Este invariante **no existe hoy y M5 lo hace obligatorio**. Escenario de corrupción, que es
+real:
+
+1. El CPC usa el disquete; el relleno carga las pistas 0-10 en el buffer.
+2. El usuario formatea con `FORMAT WHOLE DISK !!` → el disquete físico queda vacío.
+3. El buffer sigue marcando 0-10 como presentes, **con el contenido antiguo**.
+4. El CPC lee y ve el disco viejo, que ya no existe.
+5. Si escribe algo, esa pista se marca sucia y la reescritura la vuelca → **restaura datos
+   antiguos sobre un disco recién formateado**.
+
+Hoy este camino es benigno porque el buffer se llena entero al montar y formatear no ensucia
+ninguna pista. Con relleno perezoso deja de serlo, y el arreglo es trivial: las dos acciones
+del menú vacían el mapa al terminar. Lo caro sería no haberlo visto.
+
+## 7. El riesgo nuevo: la cabeza pasa a tener dos dueños
+
+Hoy el CPC lee del buffer y **la disquetera está libre**. Con M5 el CPC la usa en vivo, y la
+reescritura automática puede saltar a mitad de una carga: movería la cabeza mientras el CPC
+espera datos, abriría WGATE mientras el `u765` cree estar leyendo, e invalidaría la pista
+recién cargada.
+
+**Es una clase de defecto que no existe hoy y que M5 crea.** No es implementación: es un
+árbitro que hay que diseñar.
+
+El problema ya está medido para el caso actual: `tlm_gapmax_i` (M4036) es *"el hueco más
+largo entre dos escrituras consecutivas del `u765`… el SUELO del plazo de espera: por debajo
+de él, el automático salta a mitad de una operación del CPC"* (`floppy_dsk.vhd:108-110`).
+Con M5 se agrava porque además se mueve la cabeza.
+
+**Propuesta:** la reescritura sólo arranca con **el motor del CPC parado** (AMSDOS lo apaga
+unos segundos después de acabar; el latch existe, `main_floppy_motor` en `mega65.vhd:330`), y
+una vez arrancada puede **abortar** si el CPC vuelve a pedir disco. El grano de aborto es la
+**pista**: abortar a mitad de una pista es seguro — queda sucia y se reintenta — pero abortar
+a mitad de una escritura no lo es.
+
+## 8. Limitaciones conocidas
+
+**Protecciones.** El buffer es una imagen EDSK, así que sólo representa lo que EDSK
+representa. La pista 1 de Dynamite 4 (campos solapados) seguirá sin funcionar. Coherente con
+*"si luego no lee discos anticopia o no, eso lo iremos mejorando poco a poco"*, y el camino
+queda abierto: el caché puede pasar de "EDSK por pista" a "campos crudos por pista" sin
+tocar el resto.
+
+**Formatear: hay DOS caminos y sólo uno es un no-op.** Distinción importante, que me costó
+una corrección del usuario (él formatea con M4 y el disco le queda formateado — y tiene
+razón):
+
+| Camino | Quién lo dispara | Qué hace |
+|---|---|---|
+| `FORMAT WHOLE DISK !!` (`config.vhd:394`) | el usuario, desde el menú | `floppy_write` formatea el disquete **físico**. **Funciona** (M4C1, probado en hardware) y **no pasa por el `u765`** |
+| FORMAT TRACK | una utilidad corriendo **dentro** del CPC | el `u765` lo acepta, devuelve éxito y no toca nada |
+
+El segundo es el no-op: `u765.sv:1347` lo dice literalmente (`//doesn't modify the media`).
+Consume los bytes del comando y los 4 por sector, devuelve status 0/0/0 y no escribe nada ni
+marca nada sucio. Ya es así hoy y M5 no lo empeora.
+
+Matiz: una utilidad de formateo del CPC manda FORMAT TRACK **y después escribe el directorio
+vacío** con WRITE DATA, que sí funciona. Así que el disco queda "formateado" a ojos de un
+`CAT` aunque los datos antiguos sigan físicamente ahí.
+
+El primer camino **sigue funcionando igual con M5**, porque no toca el `u765`. Pero crea un
+problema nuevo — ver I6.
+
+Oportunidad apuntada, fuera de alcance: con los pasos 2-5 del copiador `floppy_write` sabrá
+formatear una pista con parámetros arbitrarios, así que implementar FORMAT TRACK de verdad
+sería capturar los parámetros del comando y dispararlo.
+
+## 9. Fases
 
 | Fase | Qué | Criterio de éxito |
 |---|---|---|
-| 0 | **Medir con el instrumento 2** | Se sabe cuánto aguanta AMSDOS esperando un bloque. Si es < 430 ms, rediseñar antes de escribir nada |
-| 1 | Mapa de pistas + invalidación por cambio de disco | Telemetría: el mapa se llena al leer y se vacía al expulsar |
-| 2 | `floppy_scan` en modo "una pista" | Leer la pista 7 sola y comprobar que el buffer sólo cambia ahí |
-| 3 | Firmware: relleno perezoso con espera | `CAT` funciona y el mapa marca sólo 1-2 pistas |
+| ~~0~~ | ~~Medir con el instrumento 2~~ | **SUPERADA 2026-09-22.** Con 400 ms de retardo por cambio de pista, Ghosts 'N' Goblins carga (40 s vs 31,5 s de control); `lbabad = 0`. M5 necesita ~215 ms: **factor 2 de margen**. Además se midió que el 48-100 % de la retención se **absorbe** en huecos donde el CPC ya esperaba. Detalle en `M5-FLUX.md` §sesión 6 |
+| 1 | Mapa de presentes + invalidación | Telemetría: se llena al leer, se vacía al expulsar |
+| 2 | `floppy_scan` modo una-pista | Leer la pista 7 sola; el buffer sólo cambia ahí |
+| 3 | Firmware: relleno perezoso con espera | `CAT` funciona y el mapa marca 1-2 pistas |
 | 4 | `LOAD` de un juego | Carga igual que hoy; el mapa marca las pistas que tocó |
-| 5 | Escritura | Guardar un fichero, expulsar, releer, comprobar que persiste |
-| 6 | Quitar la pre-lectura del camino normal | Montar ya no lee nada; el tiempo de montaje cae a cero |
+| 5 | Árbitro de la cabeza | La reescritura no arranca con el motor en marcha, y aborta por pista |
+| 6 | Escritura extremo a extremo | Guardar, expulsar, releer, comprobar que persiste |
+| 7 | Quitar la pre-lectura del camino normal | Montar no lee nada; el montaje baja a cero |
 
-La fase 0 es la que decide si esto sigue adelante tal cual.
+**La fase 0 decide si esto sigue adelante tal cual.**
 
-## 7. Lo que esta arquitectura NO da
+## 10. Lo que queda por medir
 
-**Protecciones.** El buffer es una imagen en formato EDSK, así que sólo puede representar lo
-que EDSK representa. La pista 1 de Dynamite 4 (campos solapados) seguirá sin funcionar.
-
-Eso es coherente con lo que dijiste — *"si luego no lee discos anticopia o no, eso lo iremos
-mejorando poco a poco"* — y deja el camino abierto: cuando haga falta, el caché puede pasar
-de "EDSK por pista" a "campos crudos por pista" sin cambiar el resto de la estructura.
-
-## 8. Comparación honesta con la alternativa
-
-| | Pista bajo demanda (ésta) | Streaming en vivo |
-|---|---|---|
-| Cambios en el `u765` | **ninguno** | muchos, y son excepciones al submódulo |
-| Trabajo principal | firmware QNICE | RTL + CDC + modelo rotacional enganchado al índice real |
-| Latencia | 200-430 ms por pista nueva | real, como la máquina |
-| Protecciones | no | camino abierto |
-| Riesgo para lo que ya funciona | bajo, aislado a la unidad física | alto |
-
-Para el objetivo que fijaste —leer al hacer `CAT`, no al montar, sin perder las imágenes de
-la SD— **la primera cumple y la segunda es artillería**. Y la primera no cierra la puerta a
-la segunda.
-
-## 9. Preguntas abiertas
-
-1. **La fase 0.** Sin ella esto no se construye.
-2. ~~¿Qué hace el `u765` si el firmware tarda 400 ms en acusar?~~ **RESUELTO — ver §10.**
-3. ~~¿Cuántas pistas toca de verdad un juego?~~ **MEDIDO SOBRE LA COLECCIÓN — ver §11.**
-4. ~~¿La pre-lectura son 8 s o 26?~~ **Calculada: 8,6 s — ver §11.**
+1. **La fase 0**, y es bloqueante. El test de estrés midió la espera *rotacional* dentro del
+   `u765` (`RW_DATA_EXEC3`). Aquí la espera es la de un **bloque** (`sd_busy_sector`), que es
+   otro punto del protocolo. El `u765` no aborta —está trazado— pero AMSDOS puede tener otro
+   timeout. El instrumento 2 mide exactamente ese punto, y no por casualidad: el retardo
+   selectivo del TrackInfo **es** el coste de esta arquitectura, medido donde se paga.
+2. **Instrumento 3**: cuántas pistas toca un trackloader de verdad. Decide si el relleno
+   perezoso basta para Prince de Perse y compañía.
+3. **`tlm_gapmax_i` con el CPC usando la disquetera en vivo**: dimensiona el árbitro de §7.
 
 ---
 
-## 10. RESUELTO: el `u765` no tiene timeout esperando un bloque
+## Apéndice: evidencia
 
-Traza de `u765.sv:1224-1276`:
+Trazas y cálculos que sostienen lo de arriba, por si hay que revisarlos.
+
+**El `u765` no aborta esperando un bloque** — `u765.sv:1224-1276`:
 
 ```verilog
 COMMAND_RW_DATA_EXEC6:
@@ -204,86 +340,39 @@ if (!sd_busy_sector & sd_rd_sector == 2'b00 & sd_wr_sector == 2'b00) begin
       status[1] <= 8'h10;              // overrun
    ...
    end else begin
-      i_timeout <= i_timeout - 1'd1;   // 1272: el UNICO decremento
+      i_timeout <= i_timeout - 1'd1;   // el UNICO decremento
    end
-end else begin                         // 1274: aqui cae mientras sd_busy_sector = 1
+end else begin                         // aqui cae mientras sd_busy_sector = 1
    sd_rd_sector <= 0;
    sd_wr_sector <= 0;
 end
 ```
 
-El decremento de `i_timeout` vive **dentro** de la rama que sólo se ejecuta cuando
-`!sd_busy_sector`. Mientras el firmware no acusa, `sd_busy_sector` está a 1, la condición es
-falsa, y **el contador de overrun queda congelado**.
+`sd_busy_sector` sube al lanzar la petición (línea 308) y sólo baja con el flanco del ack
+(287-291). No hay otra salida. El `OVERRUN_TIMEOUT` de 1 ms es del lado CPU y sólo corre
+cuando el bloque ya está.
 
-`sd_busy_sector` se pone a 1 al lanzar la petición (línea 308) y sólo se baja con el flanco
-del ack (`ack[5:4] == 2'b10`, líneas 287-291). No hay ningún otro camino de salida.
+**La anticipación ya existe** — `u765.sv:570-605`: `seek_state 1` marca
+`image_trackinfo_dirty` al empezar a mover la cabeza; `seek_state 0` dispara `seek_state <= 3`
+en cuanto esa marca está puesta, **desde el reposo**; `seek_state 3` pide el bloque de
+TrackInfo. Secuencia real: SEEK → cabeza moviéndose → TrackInfo → READ.
 
-**Conclusión: el `u765` espera indefinidamente a que llegue el bloque.** El
-`OVERRUN_TIMEOUT` de 1 ms es del lado CPU y sólo corre cuando el bloque YA está y se están
-entregando bytes al Z80.
+**Los sectores no están alineados a 512**:
 
-Consecuencia para el diseño: **el FDC no es un riesgo**. El único que puede rendirse ante
-una espera de 430 ms es AMSDOS, o sea software del CPC. Eso reduce la fase 0 a una sola
-pregunta, y la hace además más probable de contestar que sí: el test de estrés ya demostró
-que AMSDOS aguanta 410 ms con el FDC ocupado en `RW_DATA_EXEC3`. Queda confirmar que el
-estado de espera de bloque se le presenta igual de tolerable, que es lo que mide el
-instrumento 2.
+```
+offset(sector s, pista t) = 512 + t*4864 + s*512      ;  4864 mod 512 = 256
+```
 
----
+Pistas pares alineadas, impares desplazadas 256 B. El read-modify-write del `u765` lo
+absorbe (§2), pero explica por qué `EXEC7` parte los sectores y por qué existe
+`i_write_prev`.
 
-## 11. MEDIDO: cuántas pistas toca de verdad un disco
+**El reloj del modelo rotacional es correcto** — `u765.sv:464-473`: `i_current_drive` alterna
+en cada pulso de `ce` y el contador sólo avanza en uno de cada dos, así que la base de tiempo
+es `ce/2` = 4 MHz con `cen_u765` a 8 MHz (`main.vhd:828`). Con `CYCLES = 4000`: byte de
+32 µs, vuelta de 205 ms, 300 RPM. Correcto.
 
-Decodificando el directorio CP/M de las 26 imágenes de `E:\CPC4MEGA65\DSK` y mapeando los
-bloques de 1 KB a pistas (`scratchpad/pistas.ps1`; DATA = 0 reservadas y directorio en la
-pista 0, SYSTEM = 2 reservadas y directorio en la 2):
-
-| Disco | Pistas usadas | Peor fichero | Coste perezoso | Pre-lectura |
-|---|---|---|---|---|
-| Bomb Jack | 6 / 42 | 6 | **1,5 s** | 9,0 s |
-| Batman The Movie | 9 / 43 | 5 | **2,1 s** | 9,2 s |
-| Yie Ar Kung Fu | 10 / 40 | 7 | **2,4 s** | 8,6 s |
-| Bruce Lee | 11 / 40 | 8 | **2,6 s** | 8,6 s |
-| Matchday 2 | 13 / 40 | 9 | **3,0 s** | 8,6 s |
-| Ghosts 'N' Goblins | 15 / 40 | 9 | **3,4 s** | 8,6 s |
-| Green Beret | 16 / 40 | 5 | **3,7 s** | 8,6 s |
-| Total UK Face A | 38 / 43 | 38 | 8,4 s | 9,2 s |
-| Exploding Fist (3 juegos) | 40 / 45 | 9 | 8,8 s | 9,7 s |
-| CPM Plus 1 y 2 | 39 / 40 | 6 | 8,6 s | 8,6 s |
-
-**Un juego individual toca 6-16 pistas, y su fichero más grande nunca pasa de 9.** Cargar
-cuesta ~2-3,5 s de descubrimiento contra los 8,6 s de pre-lectura: **gana 5-6 segundos**.
-
-Un disco lleno de utilidades (CP/M, compilaciones) toca casi todo y el acumulado empata con
-la pre-lectura. **Pero el acumulado no es la comparación justa**, y aquí está el argumento
-de fondo:
-
-* **Hoy**: 8,6 s **siempre**, al montar, aunque sólo quieras hacer `CAT`.
-* **Con relleno perezoso**: 0,2 s para un `CAT`, y después sólo lo que uses. Llegar a 8,6 s
-  exige tocar las 40 pistas, y para entonces están todas en el buffer y la segunda pasada es
-  gratis.
-
-Es exactamente lo que se pidió: *"que lea cuando se hace un CAT o que se cargue algo con el
-LOAD, no como ahora, que tenemos que leer el disco entero al principio"*.
-
-### La pre-lectura son ~8,6 s, no 26
-
-40 pistas × 215 ms = 8,6 s, coherente con `floppy_mfm.vhd:68-70` (*"el recorrido de 40
-pistas baja de ~16 s a ~8 s"*). Si muchas pistas necesitan dos vueltas se va a ~16,6 s, y
-con el montaje y la construcción de la imagen encima se llega a los 26 s observados. Al
-comparar hay que decir con cuál de los tres números se compara.
-
-### LÍMITE DEL MÉTODO, y es importante
-
-Esto cuenta **sólo las pistas que el directorio CP/M declara**. Dos casos de la colección lo
-delatan: **Prince de Perse** sale con 1 fichero y 1 pista, y **Dynamite 4** con 2 ficheros y
-1 pista, ocupando ambos el disco entero. Son cargadores que leen pistas **directamente por
-firmware**, fuera del sistema de ficheros.
-
-Para esos títulos la cifra real de pistas tocadas es mucho mayor y no se puede saber desde
-la imagen. **Las cifras de arriba son un límite inferior**, y por eso el instrumento 3
-(contar recargas de pista en vivo) sigue mereciendo la pena: es el único que ve a los
-trackloaders.
-
-Nota lateral: cuatro directorios no se dejan decodificar (Pack 5 Estrellas, R-Type Face A,
-Total UK Face B, CPM Plus 4), por formato vendor o por protección. No cambia la conclusión.
+**Herramientas** (en el scratchpad de la sesión; mover a `.research/` si han de sobrevivir):
+`edsk.ps1` (decodificador EDSK por sector), `anomalas.ps1` (pistas fuera del formato DATA con
+presupuesto de bytes), `barrido.ps1` (clasificación de la colección), `pistas.ps1` (pistas
+tocadas por fichero vía directorio CP/M).

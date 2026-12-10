@@ -124,6 +124,7 @@ entity main is
       floppy_wb_auto_i        : in  std_logic := '0';   -- interruptor de automatico
       floppy_wb_active_o      : out std_logic;          -- '1' = hay una reescritura en marcha
       floppy_wb_pending_o     : out std_logic;          -- '1' = quedan pistas sin volcar
+      floppy_spin_o           : out std_logic;          -- M5022: '1' = la mecanica del disquete gira
       -- M4039: '1' = la ultima operacion de escritura abrio WGATE durante al menos media
       -- vuelta. Sin esto el LED verde de fin de operacion solo miraba que el recorrido
       -- terminara, no que se hubiera escrito algo - y en M4034..M4038 salio verde 40 veces
@@ -145,8 +146,28 @@ entity main is
       -- M4014: a que unidad va la disquetera fisica ('0' = A:, '1' = B:). Hace falta aqui
       -- para saber en cual de las dos hay que volver a disparar el montaje al terminar.
       floppy_tgt_b_i          : in  std_logic;
-      -- M4018 (MEDIDA, temporal): retardo artificial del acuse que ve el u765.
-      -- 00 = sin retardo, 01 = 100 ms, 10 = 400 ms, 11 = 1 s.
+      -- CPC4MEGA65 M5001: RETARDO DE BLOQUE POR CAMBIO DE PISTA (fase 0 del Milestone 5).
+      --
+      -- 00 = sin retardo (identico a la v1.0), 01 = 100 ms, 10 = 200 ms, 11 = 400 ms.
+      --
+      -- Retiene la peticion de bloque del u765 cuando pide una pista DISTINTA de la
+      -- anterior. Mide cuanto tolera AMSDOS esperando un bloque, que es exactamente el
+      -- coste que pagaria la lectura por pistas bajo demanda de M5: una vuelta de disco
+      -- (~215 ms) cada vez que el CPC cambia de pista.
+      --
+      -- NO confundir con el retardo de M4018, que era por BLOQUE y se descarto: aquel
+      -- hacia fallar el CAT ya con 100 ms porque una sola operacion son decenas de
+      -- bloques. Este se cobra UNA vez por pista, que es lo que de verdad va a pasar.
+      --
+      -- Ver .research/M5-BUILD1-fase0.md.
+      fdc_dly_i               : in  std_logic_vector(1 downto 0) := "00";
+      -- CPC4MEGA65 M5003: MODO DEL RECORRIDO (fase 1 del Milestone 5).
+      -- '0' = las 40 pistas, como siempre. '1' = solo la pista floppy_one_num_i, y sin borrar
+      -- el resto de la imagen. Es el ladrillo de la lectura bajo demanda; ver floppy_scan.vhd.
+      floppy_one_i            : in  std_logic := '0';
+      floppy_one_num_i        : in  std_logic_vector(6 downto 0) := (others => '0');
+      -- M5006: '1' = modo LIVE, relleno perezoso (ver floppy_scan.vhd y la mascara)
+      floppy_live_i           : in  std_logic := '0';
       -- M4023: '1' = separador DPLL, '0' = clasificador de ventanas fijas
       dpll_en_i               : in  std_logic;
       -- M4C1: formateo de pista. floppy_fmt_enable_i es el permiso Y el disparo.
@@ -417,295 +438,30 @@ signal mb_kbd_col : std_logic_vector(7 downto 0);
 signal joy1_cpc   : std_logic_vector(6 downto 0);
 signal joy2_cpc   : std_logic_vector(6 downto 0);
 
--- CPC4MEGA65 M4A: disquetera fisica
-signal floppy_index_pulse : std_logic;
-signal floppy_index_blink : std_logic := '0';
-signal floppy_ready       : std_logic;   -- se usa dentro (M4B) ademas de salir al LED
-signal floppy_seek_track  : std_logic_vector(6 downto 0);
-signal floppy_seek_start  : std_logic;
-signal floppy_mfm_restart : std_logic;
-signal floppy_mfm_done    : std_logic;
-signal floppy_sect_cnt    : std_logic_vector(4 downto 0);
-signal floppy_id_track    : std_logic_vector(7 downto 0);
-signal floppy_id_side     : std_logic_vector(7 downto 0);
-signal floppy_id_sector   : std_logic_vector(7 downto 0);
-signal floppy_id_size     : std_logic_vector(7 downto 0);
-signal floppy_data_byte   : std_logic_vector(7 downto 0);
-signal floppy_data_valid  : std_logic;
-signal floppy_data_offset : std_logic_vector(10 downto 0);
-signal floppy_sec_slot    : std_logic_vector(4 downto 0);
-signal floppy_sec_ok      : std_logic;
-signal floppy_dsk_start   : std_logic;
-
--- M4017: REVERTIDO. Lo que sigue documenta un callejon sin salida, para no repetirlo.
---
--- Se intentaron DOS formas de decirle al u765 que la imagen habia cambiado bajo sus pies, y
--- las dos empeoraron las cosas en hardware:
---   * M4014: simular un montaje nuevo (pulso en img_mounted con img_size propio). Colgaba la
---     unidad: image_ready se quedaba a 0 y AMSDOS reintentaba para siempre con el motor
---     girando (LED rojo fijo).
---   * M4015/M4016: invalidar la cache (image_trackinfo_dirty + i_secinfo_valid) desde fuera,
---     manteniendo el pulso ~4 us. Daba "Read fail" con un EDSK montado y, peor, en M4016
---     colgo TAMBIEN el caso que funcionaba (imagen DATA estandar). El mecanismo en si es
---     correcto -desde el estado de reposo, dirty=1 dispara la recarga sin necesidad de seek
---     (u765.sv:557)- pero mantener el pulso interfiere con una secuencia en vuelo:
---     tinfo_lock, o el lector de informacion de sector, se reinician a mitad.
---
--- Se vuelve al comportamiento de M4013, que es el ultimo estado DEMOSTRADO bueno: con una
--- imagen DATA estandar de 194.816 bytes montada, el CAT da 76K libres y todos los ficheros,
--- identico al CPC real.
---
--- LECCION: todo esto son sintomas de un mismo atajo -reescribir la imagen en la RAM por
--- detras de un modulo que esta pensado para leer ficheros de la SD y que cachea estado ligado
--- al montaje. La solucion no es apuntalar el atajo con mas pulsos, es el montaje de verdad:
--- ver PORTING-PLAN.md seccion 12 (M4D). Lo que queda del comentario original explica POR QUE
--- una imagen cualquiera da un CAT a medias, que sigue siendo cierto y sigue sin arreglarse.
---
--- EL FALLO, diagnosticado sobre el .dsk real del usuario el 2026-09-13. Escribimos la imagen
--- en la RAM por detras, sin volver a montarla, y u765 CACHEA la lista de sectores de cada
--- pista (i_secinfo_valid / image_trackinfo_dirty), invalidandola solo al montar. Asi que
--- seguia usando la lista de la imagen ANTERIOR sobre nuestros datos.
---
--- Por que eso corrompe justo "unas entradas si y otras no": un .dsk real del CPC lleva los
--- sectores en ORDEN FISICO, entrelazado. El Bruce Lee del usuario es "C1 C6 C2 C7 C3 C8 C4
--- C9 C5". Nosotros los colocamos en ORDEN LOGICO (C1..C9, ranura = ID-1). Con la lista vieja
--- sobre nuestros datos sale una PERMUTACION FIJA: pide C1 -> ranura 0 -> le damos C1 (bien),
--- pide C6 -> ranura 1 -> le damos C2 (mal). De ahi un CAT identico en cada intento, con
--- entradas correctas y basura mezcladas, y mas espacio libre del real.
--- Con un .dsk en orden logico (el BLANK-DATA-178K que se genero para probar) coincide todo y
--- el CAT sale perfecto: 76K y todos los ficheros, igual que en el CPC real.
---
--- LO QUE NO ERA: la tabla de desplazamientos de pista. Se creyo eso en M4014 y era falso -
--- el Bruce Lee es un EDSK pero con pistas uniformes de 4864 bytes (0x34.. todo 0x13), asi
--- que la rama EDSK de u765 produce exactamente los mismos offsets que la estandar. M4014
--- simulaba un montaje nuevo para reconstruir esa tabla y ADEMAS colgaba la unidad:
--- image_ready se quedaba a 0 y AMSDOS reintentaba para siempre con el motor girando.
---
--- Por eso aqui solo se invalida la cache, que es el camino que el propio modulo usa al
--- cambiar de pista (u765.sv:537) y no puede bloquearse.
---
--- LIMITE CONOCIDO: si el .dsk montado fuese un EDSK de pistas de tamano VARIABLE (juegos con
--- proteccion), los offsets si serian distintos a los nuestros y esto no bastaria. Para ese
--- caso la via segura es montar una imagen DATA estandar de 194.816 bytes como destino.
-signal floppy_scan_done   : std_logic;
-
--- M4019: senales internas para poder ALIMENTAR LA TELEMETRIA ademas de sacarlas por sus
--- puertos. Antes iban directas al puerto de salida y no habia forma de leerlas aqui.
-signal floppy_bad_trk     : std_logic_vector(4 downto 0);
-signal floppy_pos_code    : std_logic_vector(4 downto 0);
-signal floppy_id_cpc      : std_logic;
-signal floppy_is_hd       : std_logic;
-signal floppy_tlm_seen    : std_logic_vector(31 downto 0);
-signal floppy_tlm_revs    : std_logic_vector(3 downto 0);
-signal floppy_tlm_idcrc   : std_logic_vector(15 downto 0);
-signal floppy_tlm_dtcrc   : std_logic_vector(15 downto 0);
-signal floppy_tlm_flags   : std_logic_vector(7 downto 0);
-signal floppy_tlm_pll     : std_logic_vector(15 downto 0);   -- M4024
-signal floppy_tlm_runts   : std_logic_vector(15 downto 0);   -- M4025
-signal floppy_fmt_wgate   : std_logic_vector(31 downto 0);   -- M4026
-signal floppy_fmt_wdata   : std_logic_vector(31 downto 0);
-signal floppy_fmt_starts  : std_logic_vector(7 downto 0);
-signal floppy_fmt_refus   : std_logic_vector(7 downto 0);
-signal floppy_fmt_start   : std_logic;   -- M4027
-signal floppy_fmt_done    : std_logic;
-signal floppy_fmt_refused : std_logic;
-
--- M4028: invalidacion de la cache de pista del u765, y retardo del volcado.
---
--- El pulso es de UN ciclo: dentro del u765 la peticion se latchea y se aplica sola cuando el
--- modulo esta en reposo. Eso es lo que le faltaba a M4015, que la sostenia ~4 us desde fuera
--- y pisaba secuencias en vuelo.
---
--- Y el volcado se retrasa 3 s respecto al fin del recorrido: asi la telemetria captura el
--- estado del u765 YA ASENTADO despues de la invalidacion, no el del instante en que termina
--- de leerse la ultima pista. Sin esto, el instrumento mediria el momento equivocado.
-constant C_TLM_DELAY      : natural := 192_000_000;   -- 3 s a 64 MHz
-signal scan_done_d        : std_logic := '0';
-signal tinfo_flush_r      : std_logic := '0';
-signal tlm_dly_cnt        : natural range 0 to C_TLM_DELAY := 0;
-signal scan_done_dly      : std_logic := '0';
-signal tlm_armed          : std_logic := '0';   -- M4049
+-- CPC4MEGA65 M5100: la disquetera fisica (cpc_fdd) y su interfaz con el u765 (ph_*). Ver la
+-- seccion de cpc_fdd mas abajo. Todo lo que habia aqui hasta M5022 (mapa de pistas, mascara de
+-- peticiones, montajes falsos, reescritura, traza...) se ha ido con el modelo por imagen.
 signal u765_dbg           : std_logic_vector(15 downto 0);
-
--- M4030 EXPERIMENTO. Reproduce a proposito el escenario de M4014 -inyectar un montaje falso
--- al u765 para que acepte nuestra imagen sintetizada- pero esta vez CON EL INSTRUMENTO
--- PUESTO. Alli colgaba la unidad (image_ready a 0 para siempre, AMSDOS reintentando con el
--- motor girando) y nunca se supo en que punto se paraba el re-escaneo.
---
--- Se hace con un fichero MONTADO a proposito, aunque el objetivo final sea no necesitarlo:
--- sin fichero no hay volcado, porque FLUSH_CACHE necesita un manejador, y nos quedariamos
--- sin instrumento justo cuando hace falta. Primero entender, despues quitar el fichero.
---
--- ESTA BUILD ROMPE EL CAMINO QUE FUNCIONA. Es un experimento, no una mejora: para trabajar,
--- volver a M4029 (commit 56acb18).
-constant C_IMG_SIZE       : natural := 194816;     -- 256 + 40 x 4864
-constant C_REMOUNT_CYC    : natural := 63;         -- ~1 us, de sobra para que se vea el flanco
-signal remount_cnt        : natural range 0 to C_REMOUNT_CYC := 0;
-signal remount            : std_logic := '0';
+signal u765_dbg2          : std_logic_vector(15 downto 0);
 signal u765_img_mounted   : std_logic_vector(1 downto 0);
 signal u765_img_size      : std_logic_vector(31 downto 0);
+signal u765_rdy_all       : std_logic_vector(1 downto 0);
 
--- M4031: dos guardas para el volcado automatico, que hasta ahora se disparaba siempre y
--- habia causado tres daños distintos:
---   1. Sobrescribia la imagen montada (el Shell vuelca el buffer ENTERO sobre el fichero).
---   2. Estampaba la telemetria sobre la cabecera de un EDSK, que ahi es la tabla de tamaños
---      de pista, dejandolo inservible.
---   3. Con NADA montado, FLUSH_CACHE aborta con ERR_FATAL_FZERO porque el manejador de
---      fichero vale cero (shell.asm:1208). Encontrado por el usuario al formatear en limpio.
--- Ahora solo se dispara si la unidad destino ha llegado a montarse de verdad Y si venimos de
--- una LECTURA, no de un formateo.
-signal img_ever_mnt       : std_logic_vector(1 downto 0) := "00";
-signal read_armed         : std_logic := '0';
+signal ph_req, ph_side, ph_del, ph_ffirst, ph_flast, ph_done, ph_deleted, ph_we : std_logic;
+signal ph_op              : std_logic_vector(1 downto 0);
+signal ph_c, ph_h, ph_r, ph_n, ph_fgap, ph_ffill, ph_pcn, ph_q, ph_wd : std_logic_vector(7 downto 0);
+signal ph_err             : std_logic_vector(15 downto 0);
+signal ph_id              : std_logic_vector(31 downto 0);
+signal ph_addr            : std_logic_vector(8 downto 0);
 
--- M4020: VOLCADO AUTONOMO A LA SD.
---
--- El problema practico: para que el Shell escriba la imagen a la tarjeta hace falta que la
--- cache este SUCIA, y eso solo ocurria cuando el CPC escribia algo. Pero escribir desde el
--- CPC funciona ANTES de leer el disquete fisico y falla DESPUES (medido en hardware), asi que
--- justo en el caso que queremos volcar no habia forma de disparar el volcado.
---
--- La salida: al terminar el recorrido, el propio core pide UNA escritura a vdrives. El
--- firmware la atiende (HANDLE_DRV_WR), marca la cache sucia, y 2 s despues FLUSH_CACHE vuelca
--- los 194.816 bytes enteros al fichero .dsk montado.
---
--- Y no estropea nada, que es lo bonito: el buffer de montaje son 256 KB (mega65.vhd,
--- ADDR_WIDTH=18) y la imagen ocupa 194.816, asi que sobran 67.328 bytes al final. La peticion
--- apunta al bloque 400 = byte 204.800, muy por encima de la imagen. El firmware copiara ahi
--- 512 bytes del buffer interno del u765, en una zona que NADIE lee y que FLUSH_CACHE nunca
--- escribe a la tarjeta, porque solo vuelca el tamano del fichero.
-constant C_DUMP_LBA       : natural := 400;          -- byte 204.800, fuera de la imagen
-signal dump_sd_wr         : std_logic_vector(1 downto 0) := "00";
-signal dump_sd_lba        : std_logic_vector(31 downto 0);
-signal dump_req           : std_logic := '0';
-signal dump_done          : std_logic := '0';
-signal dump_scan_d        : std_logic := '0';
-constant C_DUMP_TMO       : natural := 6_400_000;    -- 100 ms de guarda
-signal dump_tmo           : natural range 0 to C_DUMP_TMO := 0;
+signal fdd_ready, fdd_wp, fdd_spin, fdd_busy, fdd_err : std_logic;
+signal fdd_stat           : std_logic_vector(255 downto 0);
+signal fdd_ut_fmt         : std_logic;
+signal fdd_ut_active, fdd_ut_done, fdd_ut_refused, fdd_ut_nodisk, fdd_ut_bad, fdd_ut_wrote : std_logic;
+signal fdd_buf_q          : std_logic_vector(7 downto 0);
 
--- CPC4MEGA65 M4033: MAPA DE PISTAS SUCIAS (paso 1 de la reescritura por pistas)
---
--- Para poder devolver al disquete fisico lo que el CPC ha escrito hacen falta dos cosas que
--- hasta ahora no existian en ningun sitio: saber QUE pistas ha tocado, y saber cuales de ellas
--- se leyeron enteras (solo esas se pueden regrabar sin perder datos; una pista que no se pudo
--- leer no esta completa en la imagen, y grabarla destruiria el original).
---
--- Esta build SOLO MIDE: construye los dos mapas y los saca en la telemetria. No abre WGATE.
---
--- De bloque de 512 bytes a numero de pista: la imagen es 256 de cabecera + 40 x 4864, y 4864
--- no es multiplo de 512, asi que las pistas no caen en frontera de bloque y un bloque puede
--- pisar dos pistas. En vez de dividir, se recorre la tabla sumando 4864 (40 ciclos como mucho,
--- y las escrituras del u765 estan a milisegundos unas de otras).
-constant C_DIRTY_TRKSZ    : natural := 4864;
-signal dirty_map          : std_logic_vector(39 downto 0) := (others => '0');
-signal dirty_wr_d         : std_logic := '0';
-signal dirty_state        : natural range 0 to 1 := 0;
-signal dirty_addr         : unsigned(31 downto 0) := (others => '0');
-signal dirty_last         : unsigned(31 downto 0) := (others => '0');
-signal dirty_lim          : unsigned(31 downto 0) := (others => '0');
-signal dirty_trk          : natural range 0 to 63 := 0;
-signal dirty_snap         : std_logic_vector(39 downto 0) := (others => '0');
-
--- CPC4MEGA65 M4034: copiar un .dsk al disquete fisico
-signal copy_buf_addr      : std_logic_vector(17 downto 0);
-signal copy_buf_q         : std_logic_vector(7 downto 0);
-signal copy_hold          : std_logic;
-signal copy_trk_last      : std_logic_vector(6 downto 0);
-signal copy_busy          : std_logic;
-signal copy_done          : std_logic;
-signal copy_refused       : std_logic;
-signal copy_err           : std_logic_vector(3 downto 0);
-signal copy_tlm_trk       : std_logic_vector(7 downto 0);
-signal copy_w_nsec        : std_logic_vector(4 downto 0);
-signal copy_w_id_c        : std_logic_vector(7 downto 0);
-signal copy_w_id_h        : std_logic_vector(7 downto 0);
-signal copy_w_id_r        : std_logic_vector(7 downto 0);
-signal copy_w_id_n        : std_logic_vector(7 downto 0);
-signal copy_w_data        : std_logic_vector(7 downto 0);
-   signal copy_w_gap3        : std_logic_vector(7 downto 0);   -- M4057
-   signal copy_w_noiam       : std_logic;
-   signal copy_w_len         : std_logic_vector(13 downto 0);   -- M4061
-   signal copy_w_dam         : std_logic;
-   signal copy_w_nodam       : std_logic;
-   signal copy_w_badcrc      : std_logic;
-   signal fmt_badcrc         : std_logic_vector(7 downto 0);
-signal wr_sec             : std_logic_vector(3 downto 0);
-signal wr_off             : std_logic_vector(13 downto 0);
-signal dsk_buf_addr       : std_logic_vector(17 downto 0);
-signal fmt_hold           : std_logic;
-signal scan_trk_last      : std_logic_vector(6 downto 0);
-
--- M4034: contador CRUDO de flancos de escritura del u765, sin filtrar por pista ni por unidad.
--- Existe para que el volcado distinga 'no hubo ninguna escritura' de 'hubo escrituras pero las
--- mapee mal', que en M4033 eran indistinguibles: el mapa salia a cero en los dos casos. Es la
--- misma leccion de M4029 - un instrumento que no separa dos causas no es un instrumento.
-signal wr_edges           : unsigned(15 downto 0) := (others => '0');
-signal wr_any_d           : std_logic := '0';
-
--- CPC4MEGA65 M4035: reescritura por pistas
---
--- El disparo automatico copia el patron de M2M/AExp: una cuenta atras de milisegundos que se
--- RECARGA CON CADA ESCRITURA, no con la primera. O sea que no es 'un segundo desde que se
--- ensucio' sino 'un segundo de silencio del controlador'. Un SAVE del CPC toca la misma pista
--- varias veces seguidas; sin esto se reescribiria la pista entera una vez por sector.
---
--- 1 s y no 2 como AExp: alli lo que se vuelca es un fichero en la tarjeta, que no se puede
--- sacar de golpe. Aqui es un disquete que el usuario puede extraer con la mano, asi que cuanto
--- antes llegue el dato, mejor. Lo que de verdad protege no es el plazo sino el LED AMARILLO
--- mientras quede algo pendiente: ningun temporizador puede garantizar que no saquen el disco,
--- una senal de 'todavia no' si.
-constant C_WB_IDLE_MS     : natural := 500;   -- M4038: medido, el suelo real son 189 ms
-constant C_MS_CYC         : natural := G_CLK_HZ / 1000;
-signal wb_ms_pre          : natural range 0 to C_MS_CYC - 1 := 0;
-signal wb_cnt             : natural range 0 to C_WB_IDLE_MS := 0;
-signal wb_auto_req        : std_logic := '0';
--- M4036: INSTRUMENTO PARA ELEGIR EL PLAZO CON DATOS EN VEZ DE CON GUSTO.
--- El plazo tiene un suelo: el hueco mas largo entre dos escrituras CONSECUTIVAS del u765
--- dentro de una misma operacion del CPC. Si el plazo baja de ahi, se dispara a mitad de un
--- SAVE. Nadie ha medido nunca ese hueco, asi que 1000 ms y 300 ms son igual de inventados.
--- Esto lo mide, y el numero definitivo sale del volcado.
-signal wb_gap_ms          : unsigned(15 downto 0) := (others => '0');
-signal wb_gap_max         : unsigned(15 downto 0) := (others => '0');
-signal wb_fires           : unsigned(7 downto 0) := (others => '0');
--- M4037: y se PUBLICAN fotografiados, no en vivo. El volcado se escribe al final de una lectura
--- y estos contadores se ponen a cero al principio de esa MISMA lectura, asi que en vivo
--- publicaban siempre cero. Es el mismo fallo que ya se arreglo para el mapa de pistas sucias en
--- M4033 (dirty_snap) y que aqui se repitio sin darse cuenta.
-signal wb_gap_max_s       : unsigned(15 downto 0) := (others => '0');
-signal wb_fires_s         : unsigned(7 downto 0) := (others => '0');
-signal wr_edges_s         : unsigned(15 downto 0) := (others => '0');
-signal fmt_abort          : std_logic_vector(7 downto 0);   -- M4038
-signal fmt_idxend         : std_logic_vector(7 downto 0);
-signal fmt_stopst         : std_logic_vector(7 downto 0);
-signal fmt_wgmax          : std_logic_vector(31 downto 0);
-signal fmt_idxwr          : std_logic_vector(15 downto 0);   -- M4039
-signal fmt_blind          : std_logic_vector(15 downto 0);
-signal fmt_noidx          : std_logic_vector(7 downto 0);    -- M4052
-signal floppy_disk_in     : std_logic;                       -- M4052
-signal wb_active          : std_logic;
-signal wb_mode            : std_logic;
-signal wb_skip            : std_logic;
-signal copy_wrote         : std_logic;
-signal copy_wrote_trk     : std_logic_vector(6 downto 0);
-signal copy_blocked       : std_logic_vector(7 downto 0);
-signal ok_map             : std_logic_vector(39 downto 0);
-signal dchg_d             : std_logic := '1';
-signal fmt_skip           : std_logic;
-signal floppy_src_en      : std_logic;
-signal floppy_cp_on       : std_logic;
-
--- M4018 fue una build de MEDIDA: retrasaba artificialmente la subida del acuse que ve el u765
--- para averiguar cuanta latencia por bloque tolera la cadena, que es LA pregunta que decidia
--- si M4D (leer pistas bajo demanda) era viable. RESULTADO: falla ya con 100 ms, asi que el
--- diseño bajo demanda queda descartado y no se llego a escribir el traductor de bloques.
--- Medida hecha y anotada en DECISIONES.md; el andamiaje se ha quitado en M4023.
-
-signal floppy_track_done  : std_logic;
-signal floppy_done_track  : std_logic_vector(6 downto 0);   -- M4021
-signal floppy_expect      : std_logic_vector(4 downto 0);   -- M4022
-signal floppy_cur_track   : std_logic_vector(6 downto 0);
-signal floppy_wprot       : std_logic;
--- Recorrido de pistas: solo con la lectura, nunca durante un formateo (ver i_floppy_scan)
-signal floppy_scan_enable : std_logic;
+signal led_hold           : natural range 0 to G_CLK_HZ / 5 := 0;
+signal led_act            : std_logic;
 
 -- rom_map: mapa de bancos de ROM alta que existen de verdad. La MMU lo usa para filtrar la
 -- seleccion de banco que hace el software: "ROMbank <= rom_map[D] ? D : 8'h00"
@@ -1186,215 +942,10 @@ begin
       end if;
    end process;
 
-   floppy_scan_done_o  <= floppy_scan_done;
-
-   -- M4028: ver el comentario en las declaraciones.
-   tinfo_proc : process (clk_main_i)
-   begin
-      if rising_edge(clk_main_i) then
-         tinfo_flush_r <= '0';            -- pulso de un ciclo
-
-         -- M4049: una lectura nueva limpia el pestillo. No vale limpiarlo cuando
-         -- floppy_scan_done cae, que es lo que hacia antes de forma implicita: desde M4045 el
-         -- firmware desmarca la opcion del menu en cuanto la operacion termina, con lo que cae
-         -- main_floppy_enable, floppy_scan se resetea, y los 3 s de espera no se cumplian
-         -- JAMAS. El bloque de telemetria dejo de escribirse por completo.
-         --
-         -- Mismo patron que se comio el destello del LED: automatizar la limpieza de un estado
-         -- rompe todo lo que dependia de que ese estado persistiera.
-         if floppy_dsk_start = '1' then
-            tlm_armed     <= '0';
-            scan_done_dly <= '0';
-         end if;
-         scan_done_d   <= floppy_scan_done;
-
-         -- Al terminar el recorrido: invalidar la cache, inyectar el montaje falso, y armar
-         -- la cuenta atras de 3 s para fotografiar el estado ya asentado.
-         if floppy_scan_done = '1' and scan_done_d = '0' then
-            tinfo_flush_r <= '1';         -- imagen nueva: que el u765 relea las cabeceras
-            remount       <= '1';         -- M4030: montaje falso (EXPERIMENTO)
-            remount_cnt   <= C_REMOUNT_CYC;
-            tlm_dly_cnt   <= C_TLM_DELAY;
-            tlm_armed     <= '1';         -- M4049: engancha el fin de recorrido
-            scan_done_dly <= '0';
-         else
-            if remount_cnt /= 0 then
-               remount_cnt <= remount_cnt - 1;
-            else
-               remount <= '0';
-            end if;
-
-            if tlm_dly_cnt /= 0 then
-               tlm_dly_cnt <= tlm_dly_cnt - 1;
-            elsif tlm_armed = '1' then
-               scan_done_dly <= '1';      -- 3 s despues: ya se puede fotografiar
-            else
-               scan_done_dly <= '0';
-            end if;
-         end if;
-      end if;
-   end process tinfo_proc;
-   floppy_fmt_done_o    <= floppy_fmt_done;      -- M4027
-   floppy_fmt_refused_o <= floppy_fmt_refused;
-
-   -- M4019: los puertos se alimentan de las senales internas (ver la declaracion).
-   floppy_is_hd_o      <= floppy_is_hd;
-   floppy_bad_tracks_o <= floppy_bad_trk;
-   floppy_pos_code_o   <= floppy_pos_code;
-   floppy_id_is_cpc_o  <= floppy_id_cpc;
-
-   -- M4030: el pulso se inyecta SOLO en la unidad destino de la disquetera fisica. Y durante
-   -- el pulso hay que presentar NUESTRO tamano, porque u765 captura img_size en ese mismo
-   -- flanco: es lo que le hace reconstruir la tabla con 40 pistas de 4864 bytes.
-   u765_img_mounted(0) <= main_img_mounted_i(0) or (remount and not floppy_tgt_b_i);
-   u765_img_mounted(1) <= main_img_mounted_i(1) or (remount and     floppy_tgt_b_i);
-   u765_img_size       <= std_logic_vector(to_unsigned(C_IMG_SIZE, 32)) when remount = '1'
-                          else main_img_size_i;
-
-   floppy_tlm_flags <= "000" & dpll_en_i & floppy_scan_done & floppy_density_i &
-                       floppy_is_hd & floppy_id_cpc;
-
-   -- M4020: ver el comentario largo en las declaraciones.
-   --
-   -- La peticion se mantiene hasta el acuse, que es el protocolo de vdrives (nivel sostenido,
-   -- no pulso), y se hace UNA sola vez por recorrido: dump_done lo impide hasta el siguiente
-   -- start. Va a la unidad que sea destino de la disquetera fisica, que es la que tiene la
-   -- imagen que queremos volcar.
-   dump_sd_lba <= std_logic_vector(to_unsigned(C_DUMP_LBA, 32)) when dump_req = '1'
-                  else u765_sd_lba;
-   dump_sd_wr(0) <= u765_sd_wr(0) or (dump_req and not floppy_tgt_b_i);
-   dump_sd_wr(1) <= u765_sd_wr(1) or (dump_req and     floppy_tgt_b_i);
-
-   -- M4033: mapa de pistas que el CPC ha escrito. Se pone a cero al empezar cada lectura
-   -- fisica, que es el momento en que la imagen y el disquete vuelven a ser iguales.
-   dirty_proc : process (clk_main_i)
-      variable wr_v : std_logic;
-   begin
-      if rising_edge(clk_main_i) then
-         if floppy_tgt_b_i = '0' then
-            wr_v := u765_sd_wr(0);
-         else
-            wr_v := u765_sd_wr(1);
-         end if;
-         dirty_wr_d <= wr_v;
-
-         -- M4035: CAMBIO DE DISQUETE. Primer uso de f_diskchanged_i, que lleva cableado desde
-         -- M4A sin gastarse. Si se saca el disquete con pistas pendientes y se mete otro,
-         -- escribir esas pistas en el disco nuevo lo destrozaria: eran para un disco que ya no
-         -- esta.
-         --
-         -- HASTA DONDE LLEGA ESTA PROTECCION, que es menos de lo que parece: la linea /DSKCHG
-         -- solo la conduce la mecanica MIENTRAS ESTA SELECCIONADA, y nosotros solo la
-         -- seleccionamos durante una operacion. Entre operaciones no vemos nada. Encima, el
-         -- recalibrado con el que empieza cada operacion da un paso, y un paso con disco dentro
-         -- es justo lo que BORRA /DSKCHG, asi que mirarla despues del recalibrado tampoco
-         -- serviria. O sea que esto caza que saquen el disquete EN MEDIO de una reescritura, y
-         -- nada mas.
-         --
-         -- Lo que de verdad protege es que la ventana sea corta (1 s de silencio y a escribir)
-         -- y que el LED este AMARILLO mientras quede algo pendiente. Ningun temporizador puede
-         -- garantizar que no saquen el disco; una senal de 'todavia no' si.
-         if floppy_ready = '0' then
-            dchg_d <= '1';       -- sin seleccion la linea no significa nada
-         else
-            dchg_d <= f_diskchanged_i;
-         end if;
-
-         if floppy_ready = '1' and f_diskchanged_i = '0' and dchg_d = '1' then
-            dirty_map   <= (others => '0');
-            dirty_state <= 0;
-         elsif copy_wrote = '1' and unsigned(copy_wrote_trk) < 40 then
-            -- Pista ya grabada en el disquete: deja de estar pendiente.
-            dirty_map(to_integer(unsigned(copy_wrote_trk))) <= '0';
-         elsif floppy_dsk_start = '1' then
-            -- El volcado de telemetria se escribe al FINAL de un recorrido, asi que si aqui
-            -- solo se borrara, el mapa que se publica seria siempre cero. Se fotografia antes
-            -- de borrar: lo que se publica es 'lo que el CPC escribio entre la lectura
-            -- anterior y esta'. Para verlo: leer el disco, guardar algo desde el CPC, y leer
-            -- otra vez; el segundo volcado lleva la foto.
-            dirty_snap  <= dirty_map;
-            dirty_map   <= (others => '0');
-            dirty_state <= 0;
-         else
-            case dirty_state is
-
-               when 0 =>
-                  -- Flanco de subida de la peticion: el protocolo de vdrives sostiene el nivel
-                  -- hasta el acuse, asi que sin flanco se contaria la misma escritura mil veces.
-                  if wr_v = '1' and dirty_wr_d = '0' then
-                     dirty_addr  <= shift_left(unsigned(u765_sd_lba), 9);
-                     dirty_last  <= shift_left(unsigned(u765_sd_lba), 9) + 511;
-                     dirty_lim   <= to_unsigned(256 + C_DIRTY_TRKSZ, 32);
-                     dirty_trk   <= 0;
-                     dirty_state <= 1;
-                  end if;
-
-               when 1 =>
-                  if dirty_addr < dirty_lim then
-                     if dirty_trk < 40 then
-                        dirty_map(dirty_trk) <= '1';
-                     end if;
-                     -- El bloque puede acabar dentro de la pista siguiente.
-                     if dirty_last >= dirty_lim and dirty_trk < 39 then
-                        dirty_map(dirty_trk + 1) <= '1';
-                     end if;
-                     dirty_state <= 0;
-                  elsif dirty_trk = 63 then
-                     dirty_state <= 0;        -- fuera de la imagen: no es de ninguna pista
-                  else
-                     dirty_lim <= dirty_lim + C_DIRTY_TRKSZ;
-                     dirty_trk <= dirty_trk + 1;
-                  end if;
-
-            end case;
-         end if;
-      end if;
-   end process dirty_proc;
-
-   dump_proc : process (clk_main_i)
-   begin
-      if rising_edge(clk_main_i) then
-         dump_scan_d <= floppy_dump_en_i;   -- M4044: ahora vigila el item de menu
-
-         -- M4031: recordar si la unidad ha llegado a montarse de verdad alguna vez
-         for i in 0 to 1 loop
-            if main_img_mounted_i(i) = '1' and main_img_size_i /= x"00000000" then
-               img_ever_mnt(i) <= '1';
-            end if;
-         end loop;
-
-         -- M4044: un pulso por marcado. Para repetirlo hay que desmarcar y volver a marcar,
-         -- que es exactamente lo que se quiere de una accion que sobrescribe el fichero
-         -- montado.
-         if floppy_dump_en_i = '0' then
-            dump_done <= '0';
-         end if;
-         if floppy_dump_en_i = '1' and dump_scan_d = '0' and dump_done = '0' then
-            -- M4052: el pestillo se cierra SIEMPRE, se llegue a volcar o no.
-            --
-            -- Antes la guarda de "hay imagen montada" envolvia tambien a dump_done, asi que sin
-            -- imagen no pasaba NADA: ni volcado ni fin, y la opcion se quedaba marcada para
-            -- siempre. Ahora la operacion termina igual -no habia nada que hacer, que es una
-            -- forma legitima de terminar- y la opcion se desmarca sola como las otras cuatro.
-            dump_done <= '1';
-            if (floppy_tgt_b_i = '0' and img_ever_mnt(0) = '1') or
-               (floppy_tgt_b_i = '1' and img_ever_mnt(1) = '1') then
-               dump_req <= '1';
-               dump_tmo <= C_DUMP_TMO;
-            end if;
-         elsif dump_req = '1' then
-            if main_sd_ack = '1' then
-               dump_req <= '0';                  -- atendida: soltar el nivel
-            elsif dump_tmo /= 0 then
-               dump_tmo <= dump_tmo - 1;
-            else
-               -- Tiempo de guarda: si el firmware no atendiera la peticion, el nivel NO se
-               -- puede quedar colgado - sd_wr alto indefinidamente bloquearia la unidad.
-               dump_req <= '0';
-            end if;
-         end if;
-      end if;
-   end process dump_proc;
+   -- CPC4MEGA65 M5100: el u765 ve los montajes de la SD tal cual (sin montajes falsos ni
+   -- invalidaciones de cache: la unidad fisica ya no pasa por una imagen).
+   u765_img_mounted <= main_img_mounted_i;
+   u765_img_size    <= main_img_size_i;
 
    -- "Hay disco dentro": se muestrea el tamano de la imagen en el flanco de montaje
    -- (Amstrad.sv:748-750). img_size = 0 significa "expulsar", no "imagen vacia".
@@ -1413,10 +964,33 @@ begin
       end if;
    end process;
 
+   -- CPC4MEGA65 M5100: la unidad fisica del u765: lista segun cpc_fdd (disquete girando), no
+   -- segun un montaje. La otra unidad, la de imagen, como siempre.
+   u765_rdy_all(0) <= fdd_ready when (floppy_enable_i = '1' and floppy_tgt_b_i = '0') else u765_ready(0);
+   u765_rdy_all(1) <= fdd_ready when (floppy_enable_i = '1' and floppy_tgt_b_i = '1') else u765_ready(1);
+
    -- CPC4MEGA65 M2 (M2002): LED de la placa. El motor es literalmente lo que enciende el LED
    -- en un CPC real, asi que es la senal honesta - y ademas cubre las dos unidades de una vez,
    -- porque comparten motor igual que en la maquina original.
-   main_drive_active_o <= u765_motor;
+   -- M5017/M5100: con la disquetera interna elegida el ROJO es ACTIVIDAD (el firmware del CPC
+   -- deja el motor encendido varios segundos tras el ultimo acceso): motor Y una peticion a la
+   -- disquetera o un bloque de la SD en los ultimos 200 ms. Mientras solo gira, mega65.vhd lo
+   -- pinta AMARILLO (floppy_spin_o): sacar el disquete entonces no pierde nada -ya no queda nada
+   -- pendiente-, pero el CPC aun puede pedir.
+   main_drive_active_o <= u765_motor when floppy_enable_i = '0' else
+                          (u765_motor and led_act);
+   led_act <= '1' when led_hold /= 0 else '0';
+
+   led_hold_proc : process (clk_main_i)
+   begin
+      if rising_edge(clk_main_i) then
+         if fdd_busy = '1' or u765_sd_rd /= "00" or u765_sd_wr /= "00" then
+            led_hold <= G_CLK_HZ / 5;           -- 200 ms
+         elsif led_hold /= 0 then
+            led_hold <= led_hold - 1;
+         end if;
+      end if;
+   end process led_hold_proc;
 
    -- "Hay una transferencia de bloque en marcha": desde que el u765 pide (sd_rd/sd_wr, niveles
    -- mantenidos hasta el acuse) hasta que QNICE termina de bombear los bytes (sd_ack alto).
@@ -1469,7 +1043,7 @@ begin
          sd_sel_sd_i  => qnice_sd_sel,
          reset        => reset_soft_i or reset_hard_i,
 
-         ready        => u765_ready,
+         ready        => u765_rdy_all,           -- M5100: la fisica, segun cpc_fdd
          motor        => u765_motor & u765_motor,
          available    => "11",             -- ambas unidades presentes (Amstrad.sv:764)
          -- "fast" = busqueda y lectura de sector inmediatas. El original lo saca de una opcion
@@ -1484,8 +1058,9 @@ begin
          dout         => u765_dout,
 
          -- Lado "SD config": dominio del core, vdrives ya lo entrega sincronizado
-         tinfo_flush  => tinfo_flush_r,
+         tinfo_flush  => '0',                    -- M5100: ya no hay montajes falsos
          dbg_state    => u765_dbg,
+         dbg_state2   => u765_dbg2,
          img_mounted  => u765_img_mounted,
          img_wp       => main_img_readonly_i,
          img_size     => u765_img_size,
@@ -1510,7 +1085,33 @@ begin
          sd_buff_addr => qnice_sd_buff_addr_i,
          sd_buff_dout => qnice_sd_buff_dout_i,
          sd_buff_din  => qnice_sd_buff_din_o,
-         sd_buff_wr   => qnice_sd_buff_wr_i
+         sd_buff_wr   => qnice_sd_buff_wr_i,
+
+         -- CPC4MEGA65 M5100: la unidad fisica (ver doc/m2m/exceptions.md y cpc_fdd.vhd)
+         ph_en        => floppy_enable_i,
+         ph_drv       => floppy_tgt_b_i,
+         ph_wp        => fdd_wp,
+         ph_req       => ph_req,
+         ph_op        => ph_op,
+         ph_c         => ph_c,
+         ph_h         => ph_h,
+         ph_r         => ph_r,
+         ph_n         => ph_n,
+         ph_side      => ph_side,
+         ph_del       => ph_del,
+         ph_ffirst    => ph_ffirst,
+         ph_flast     => ph_flast,
+         ph_fgap      => ph_fgap,
+         ph_ffill     => ph_ffill,
+         ph_pcn       => ph_pcn,
+         ph_done      => ph_done,
+         ph_err       => ph_err,
+         ph_deleted   => ph_deleted,
+         ph_id        => ph_id,
+         ph_addr      => ph_addr,
+         ph_q         => ph_q,
+         ph_we        => ph_we,
+         ph_wd        => ph_wd
       ); -- i_u765
 
    ----------------------------------------------------------------------------------------------
@@ -1543,9 +1144,11 @@ begin
       )
       port map (
          src_clk               => clk_main_i,
+         -- CPC4MEGA65 M5100: otra vez las peticiones del u765 tal cual, como en la v1.0 (la
+         -- mascara de M5001 y el volcado de telemetria se fueron con el modelo por imagen).
          src_in(1 downto 0)    => u765_sd_rd,
-         src_in(3 downto 2)    => dump_sd_wr,
-         src_in(35 downto 4)   => dump_sd_lba,
+         src_in(3 downto 2)    => u765_sd_wr,
+         src_in(35 downto 4)   => u765_sd_lba,
          src_in(38 downto 36)  => u765_sd_sel,
          dest_clk              => qnice_clk_i,
          dest_out(1 downto 0)  => qnice_sd_rd_o,
@@ -1554,506 +1157,121 @@ begin
          dest_out(38 downto 36) => qnice_sd_sel
       ); -- i_cdc_u765_main2qnice
 
-   -- QNICE -> core: el acuse de vdrives. Un solo bit, nivel mantenido durante toda la
-   -- transferencia, asi que xpm_cdc_single es exactamente la primitiva adecuada.
    ----------------------------------------------------------------------------------------------
-   -- CPC4MEGA65 M4A: disquetera fisica interna del MEGA65
+   -- CPC4MEGA65 M5100: LA DISQUETERA INTERNA DEL MEGA65 COMO UNIDAD DEL CPC (modelo z486)
    --
-   -- Todavia no lee datos: solo mueve el hierro (motor, seleccion, recalibrado a pista 0) y
-   -- detecta el pulso de indice, para confirmar que los 14 pines del interfaz Shugart y sus
-   -- polaridades son lo que creemos antes de escribir el separador MFM (fase B).
-   -- Ver .research/PORTING-PLAN.md seccion 11.
+   -- El u765 pide cada sector a cpc_fdd (puertos ph_*) y la orden espera hasta que el sector
+   -- esta leido o grabado en el disquete: no hay imagen intermedia, ni montajes, ni pistas
+   -- pendientes de volcar. Ver cpc_fdd.vhd y fdc_phys.vhd. Sustituye a toda la maquinaria de M4/M5
+   -- hasta M5022 (floppy_scan, floppy_mfm, floppy_dsk, floppy_write, floppy_copy, req_mask,
+   -- live_glue, mount_ctrl, disk_ident, wb_trigger, el mapa de pistas sucias, la traza).
+   --
+   -- Las dos utilidades del menu (FORMAT y COPY de la imagen de la otra unidad) van por
+   -- fdd_util, dentro de cpc_fdd, con las mismas peticiones que el u765.
    ----------------------------------------------------------------------------------------------
 
-   i_floppy_phys : entity work.floppy_phys
+   i_cpc_fdd : entity work.cpc_fdd
       generic map (
-         G_CLK_HZ         => G_CLK_HZ
+         G_CLK_HZ     => G_CLK_HZ
       )
       port map (
-         clk_i            => clk_main_i,
-         rst_i            => reset_hard_i,
-
-         enable_i         => floppy_enable_i,
-         density_i        => floppy_density_i,
-         seek_track_i     => floppy_seek_track,
-         seek_start_i     => floppy_seek_start,
-
-         busy_o           => floppy_busy_o,
-         ready_o          => floppy_ready,
-         error_o          => floppy_error_o,
-         index_pulse_o    => floppy_index_pulse,
-         disk_in_o        => floppy_disk_in,   -- M4052: hace falta AQUI dentro, y un
-                                              -- puerto de salida no se puede releer en VHDL-93
-         write_prot_o     => floppy_wprot,
-         track_o          => open,
-
-         f_density_o      => f_density_o,
-         f_motora_o       => f_motora_o,
-         f_motorb_o       => f_motorb_o,
-         f_selecta_o      => f_selecta_o,
-         f_selectb_o      => f_selectb_o,
-         f_side1_o        => f_side1_o,
-         f_stepdir_o      => f_stepdir_o,
-         f_step_o         => f_step_o,
-         -- CPC4MEGA65 M4C1: la escritura la gobierna AHORA floppy_write, no este modulo. Si se
-         -- dejaran conectados aqui habria dos fuentes sobre el mismo pin.
-         f_wdata_o        => open,
-         f_wgate_o        => open,
-         f_index_i        => f_index_i,
-         f_track0_i       => f_track0_i,
+         clk_i        => clk_main_i,
+         rst_i        => reset_hard_i,
+         enable_i     => floppy_enable_i,
+         cpc_motor_i  => u765_motor,
+         ph_req_i     => ph_req,
+         ph_op_i      => ph_op,
+         ph_c_i       => ph_c,
+         ph_h_i       => ph_h,
+         ph_r_i       => ph_r,
+         ph_n_i       => ph_n,
+         ph_side_i    => ph_side,
+         ph_pcn_i     => ph_pcn,
+         ph_done_o    => ph_done,
+         ph_err_o     => ph_err,
+         ph_deleted_o => ph_deleted,
+         ph_id_o      => ph_id,
+         ph_addr_i    => ph_addr,
+         ph_q_o       => ph_q,
+         ph_del_i     => ph_del,
+         ph_we_i      => ph_we,
+         ph_wd_i      => ph_wd,
+         ph_ffirst_i  => ph_ffirst,
+         ph_flast_i   => ph_flast,
+         ph_fgap_i    => ph_fgap,
+         ph_ffill_i   => ph_ffill,
+         ready_o      => fdd_ready,
+         util_fmt_i   => fdd_ut_fmt,
+         util_copy_i  => floppy_copy_en_i,
+         util_active_o  => fdd_ut_active,
+         util_done_o    => fdd_ut_done,
+         util_refused_o => fdd_ut_refused,
+         util_nodisk_o  => fdd_ut_nodisk,
+         util_bad_o     => fdd_ut_bad,
+         util_wrote_o   => fdd_ut_wrote,
+         buf_addr_o   => floppy_buf_addr_o,
+         buf_q_i      => fdd_buf_q,
+         wp_o         => fdd_wp,
+         spin_o       => fdd_spin,
+         busy_o       => fdd_busy,
+         error_o      => fdd_err,
+         stat_o       => fdd_stat,
+         f_density_o  => f_density_o,
+         f_motora_o   => f_motora_o,
+         f_motorb_o   => f_motorb_o,
+         f_selecta_o  => f_selecta_o,
+         f_selectb_o  => f_selectb_o,
+         f_side1_o    => f_side1_o,
+         f_stepdir_o  => f_stepdir_o,
+         f_step_o     => f_step_o,
+         f_wdata_o    => f_wdata_o,
+         f_wgate_o    => f_wgate_o,
+         f_index_i    => f_index_i,
+         f_track0_i   => f_track0_i,
          f_writeprotect_i => f_writeprotect_i,
          f_diskchanged_i  => f_diskchanged_i,
-         f_rdata_i        => f_rdata_i
-      ); -- i_floppy_phys
+         f_rdata_i    => f_rdata_i
+      ); -- i_cpc_fdd
 
-   floppy_disk_in_o <= floppy_disk_in;
-   floppy_dump_done_o <= dump_done and not dump_req;   -- M4052
+   -- FORMAT del menu: mega65.vhd levanta floppy_fmt_enable_i tambien con COPY
+   fdd_ut_fmt <= floppy_fmt_enable_i and not floppy_copy_en_i;
+   -- COPY lee la imagen de la OTRA unidad (si la interna es A:, la de B:)
+   fdd_buf_q  <= floppy_buf_qb_i when floppy_tgt_b_i = '0' else floppy_buf_qa_i;
 
-   -- Conmutador para hacer visible el indice en el LED (ver el comentario del puerto)
-   floppy_blink_proc : process (clk_main_i)
-   begin
-      if rising_edge(clk_main_i) then
-         if floppy_enable_i = '0' then
-            floppy_index_blink <= '0';
-         elsif floppy_index_pulse = '1' then
-            floppy_index_blink <= not floppy_index_blink;
-         end if;
-      end if;
-   end process floppy_blink_proc;
+   -- Lo que mira mega65.vhd (LED y bits de fin de operacion del menu). Se conservan los puertos
+   -- de main para no tocar mega65.vhd ni el firmware: las utilidades se presentan como antes el
+   -- recorrido de formateo/copia (blanco mientras graba, destello verde / ambar / rojo al final).
+   floppy_busy_o         <= fdd_busy;
+   floppy_ready_o        <= fdd_ready;
+   floppy_error_o        <= fdd_err;
+   floppy_index_blink_o  <= '1';
+   floppy_disk_in_o      <= fdd_ready;
+   floppy_dump_done_o    <= floppy_dump_en_i;    -- (no hay volcado: se da por hecho)
+   floppy_no_disk_o      <= fdd_ut_nodisk;
+   floppy_mfm_done_o     <= '0';
+   floppy_sector_count_o <= (others => '0');
+   floppy_is_hd_o        <= '0';
+   floppy_scan_done_o    <= fdd_ut_done;         -- fin de FORMAT / COPY
+   floppy_bad_tracks_o   <= "0000" & fdd_ut_bad;
+   floppy_pos_code_o     <= (others => '0');
+   floppy_wr_code_o      <= (others => '0');
+   floppy_buf_data_o     <= (others => '0');
+   floppy_buf_we_o       <= '0';                 -- el buffer de montaje ya no se escribe nunca
+   floppy_copy_busy_o    <= fdd_ut_active and floppy_copy_en_i;
+   floppy_copy_done_o    <= fdd_ut_done and floppy_copy_en_i;
+   floppy_copy_refused_o <= '0';                 -- (el rechazo va por floppy_fmt_refused_o)
+   floppy_wb_active_o    <= '0';                 -- nada queda pendiente: se graba al momento
+   floppy_wb_pending_o   <= '0';
+   floppy_spin_o         <= fdd_spin;
+   floppy_wrote_ok_o     <= fdd_ut_wrote;
+   floppy_fmt_busy_o     <= fdd_ut_active;
+   floppy_fmt_done_o     <= '0';
+   floppy_fmt_refused_o  <= fdd_ut_refused;
+   floppy_fmt_full_o     <= '0';
+   floppy_id_is_cpc_o    <= '0';
 
-   floppy_index_blink_o <= floppy_index_blink;
-   floppy_ready_o       <= floppy_ready;
-   -- M4027: el secuenciador corre en LOS DOS modos; fmt_mode_i decide que hace en cada pista.
-   floppy_scan_enable   <= floppy_enable_i;
-
-   ----------------------------------------------------------------------------------------------
-   -- CPC4MEGA65 M4B: separador de datos MFM y lectura de campos de ID
-   --
-   -- Cuenta cuantos sectores validos hay en una vuelta de la pista 0. Con formato DATA del CPC
-   -- deberian ser 9. Que el CRC cuadre es la prueba de que la decodificacion es exacta bit a
-   -- bit: un solo bit mal y el CRC no da cero.
-   ----------------------------------------------------------------------------------------------
-
-   i_floppy_mfm : entity work.floppy_mfm
-      generic map (
-         G_CLK_HZ       => G_CLK_HZ
-      )
-      port map (
-         clk_i          => clk_main_i,
-         rst_i          => reset_hard_i,
-
-         enable_i       => floppy_enable_i,
-         ready_i        => floppy_ready,
-         index_i        => floppy_index_pulse,
-         restart_i      => floppy_mfm_restart,
-         expect_i       => floppy_expect,
-         dpll_en_i      => dpll_en_i,
-         f_rdata_i      => f_rdata_i,
-
-         done_o         => floppy_mfm_done,
-         sector_count_o => floppy_sect_cnt,
-         is_hd_o        => floppy_is_hd,
-         id_track_o     => floppy_id_track,
-         id_side_o      => floppy_id_side,
-         id_sector_o    => floppy_id_sector,
-         id_size_o      => floppy_id_size,
-
-         data_byte_o    => floppy_data_byte,
-         data_valid_o   => floppy_data_valid,
-         data_offset_o  => floppy_data_offset,
-         sec_slot_o     => floppy_sec_slot,
-         sec_ok_o       => floppy_sec_ok,
-
-         tlm_seen_o     => floppy_tlm_seen,
-         tlm_revs_o     => floppy_tlm_revs,
-         tlm_idcrc_o    => floppy_tlm_idcrc,
-         tlm_dtcrc_o    => floppy_tlm_dtcrc,
-         tlm_pllcells_o => floppy_tlm_pll,
-         tlm_runts_o    => floppy_tlm_runts
-      ); -- i_floppy_mfm
-
-   ----------------------------------------------------------------------------------------------
-   -- CPC4MEGA65 M4B2b-ii: construccion de la imagen .DSK en el buffer
-   ----------------------------------------------------------------------------------------------
-
-   ----------------------------------------------------------------------------------------------
-   -- CPC4MEGA65 M4034: copiar un .dsk al disquete fisico
-   ----------------------------------------------------------------------------------------------
-
-   -- Origen de la copia: la unidad que NO sea la disquetera fisica. Si la interna esta puesta
-   -- de A:, se copia desde B:, porque si no el origen y el destino serian el mismo sitio.
-   -- M4035: DE DONDE SALE LA IMAGEN, que es lo unico que distingue los dos modos aparte de
-   -- que pistas se visitan.
-   --   copia         : la unidad que NO es la disquetera fisica (si la interna esta de A:, se
-   --                   copia desde B:; si no, origen y destino serian el mismo sitio).
-   --   reescritura   : la unidad que SI lo es, que es donde esta la imagen que leimos del
-   --                   disquete y que el CPC ha ido modificando.
-   copy_buf_q <= floppy_buf_qa_i when (wb_mode = '1') = (floppy_tgt_b_i = '0')
-                 else floppy_buf_qb_i;
-
-   -- Reescritura en marcha: la pide el boton del menu o el disparo automatico.
-   wb_active <= floppy_wb_en_i or wb_auto_req;
-   wb_mode   <= wb_active;                 -- copia y reescritura no se solapan nunca
-   -- M4035: el modulo trabaja en los DOS modos; wb_mode dice en cual.
-   floppy_cp_on  <= floppy_copy_en_i or wb_active;
-   floppy_src_en <= floppy_cp_on;
-
-   floppy_wb_active_o  <= wb_active;
-   floppy_wb_pending_o <= '1' when dirty_map /= (dirty_map'range => '0') else '0';
-
-   -- Disparo automatico. Ver el comentario largo de las declaraciones: la cuenta se recarga con
-   -- CADA escritura, asi que mide silencio del controlador, no antiguedad del dato.
-   wb_auto_proc : process (clk_main_i)
-      variable pend_v : std_logic;
-   begin
-      if rising_edge(clk_main_i) then
-         -- Solo cuenta lo que se PUEDE escribir. Una pista sucia que no se leyo entera se queda
-         -- pendiente para siempre a proposito -no tenemos su contenido verdadero- y si entrara
-         -- aqui haria que el automatico recorriera el disco cada segundo sin poder arreglarlo.
-         if (dirty_map and ok_map) /= (dirty_map'range => '0') then
-            pend_v := '1';
-         else
-            pend_v := '0';
-         end if;
-
-         -- M4036: los contadores de medida se ponen a cero al empezar una LECTURA, que es el
-         -- instante de referencia de todo lo demas. Van AQUI y no en dirty_proc: dos procesos
-         -- escribiendo la misma senal son dos controladores, y Vivado lo rechaza.
-         if floppy_dsk_start = '1' then
-               wb_gap_max_s <= wb_gap_max;   -- M4037: foto antes de borrar
-               wb_fires_s   <= wb_fires;
-            wb_gap_max <= (others => '0');
-            wb_fires   <= (others => '0');
-            wb_gap_ms  <= (others => '0');
-         end if;
-
-         if wb_ms_pre = C_MS_CYC - 1 then
-            wb_ms_pre <= 0;
-            -- M4036: reloj de milisegundos del hueco en curso
-            if wb_gap_ms /= x"FFFF" then
-               wb_gap_ms <= wb_gap_ms + 1;
-            end if;
-            if wb_cnt /= 0 then
-               wb_cnt <= wb_cnt - 1;
-            end if;
-         else
-            wb_ms_pre <= wb_ms_pre + 1;
-         end if;
-
-         -- Cada escritura del u765 reinicia la espera.
-         if u765_sd_wr /= "00" and wr_any_d = '0' then
-            wb_cnt    <= C_WB_IDLE_MS;
-            -- M4036: cerrar el hueco que acaba de terminar y quedarse con el mayor
-            if wb_gap_ms > wb_gap_max then
-               wb_gap_max <= wb_gap_ms;
-            end if;
-            wb_gap_ms <= (others => '0');
-            wb_ms_pre <= 0;
-         end if;
-
-         if floppy_wb_auto_i = '0' or floppy_copy_en_i = '1' or floppy_wb_en_i = '1' then
-            -- Con el automatico apagado, o mientras haya una operacion manual en marcha, este
-            -- disparo no existe.
-            wb_auto_req <= '0';
-         elsif wb_auto_req = '1' then
-            -- M4037: se suelta cuando la OPERACION termina, no cuando el mapa se vacia.
-            --
-            -- Mirar el mapa aqui era un fallo grave y propio: desde M4036 el bit de sucio se
-            -- borra al EMPEZAR a grabar cada pista, para no comerse una escritura que llegue
-            -- durante los 200 ms que dura. Con una sola pista sucia eso vaciaba el mapa a los
-            -- pocos microsegundos de abrir WGATE, este permiso caia, con el caia
-            -- main_floppy_fmt_en, y con el el enable_i del propio escritor: la puerta se cerraba
-            -- a mitad de pista. En hardware se vio como 22 ciclos de WGATE EN TOTAL (0,34 us)
-            -- repartidos en 5 arranques, o sea no se grabo nada.
-            --
-            -- El mapa es la condicion de DISPARO; la de MANTENIMIENTO es que la operacion siga
-            -- viva. Confundirlas quita el permiso por debajo del que esta trabajando.
-            if copy_done = '1' or copy_refused = '1' then
-               wb_auto_req <= '0';
-            end if;
-         elsif pend_v = '1' and wb_cnt = 0 then
-            wb_auto_req <= '1';
-            wb_fires    <= wb_fires + 1;    -- M4036
-         end if;
-      end if;
-   end process wb_auto_proc;
-
-   -- El bus de direcciones del buffer es uno solo. floppy_dsk lo usa para ESCRIBIR mientras se
-   -- lee el disquete; el copiador lo usa para LEER mientras se escribe. Nunca a la vez: en modo
-   -- copia floppy_scan va en modo formateo y no pulsa dsk_start.
-   floppy_buf_addr_o <= copy_buf_addr when (floppy_copy_en_i or wb_active) = '1'
-                        else dsk_buf_addr;
-
-   -- M4034: flancos de escritura del u765, sin filtrar. Ver la declaracion.
-   wr_edge_proc : process (clk_main_i)
-      variable any_v : std_logic;
-   begin
-      if rising_edge(clk_main_i) then
-         any_v := u765_sd_wr(0) or u765_sd_wr(1);
-         wr_any_d <= any_v;
-         if floppy_dsk_start = '1' then
-               wr_edges_s <= wr_edges;       -- M4037: foto antes de borrar
-            wr_edges <= (others => '0');
-         elsif any_v = '1' and wr_any_d = '0' and wr_edges /= x"FFFF" then
-            wr_edges <= wr_edges + 1;
-         end if;
-      end if;
-   end process wr_edge_proc;
-
-   i_floppy_copy : entity work.floppy_copy
-      port map (
-         clk_i       => clk_main_i,
-         rst_i       => reset_hard_i,
-
-         enable_i    => floppy_cp_on,      -- M4035 fix: copia O reescritura
-
-         mode_wb_i   => wb_mode,
-         dirty_i     => dirty_map,
-         ok_i        => ok_map,
-         skip_o      => wb_skip,
-         wrote_o     => copy_wrote,
-         wrote_trk_o => copy_wrote_trk,
-         tlm_blocked_o => copy_blocked,
-
-         buf_addr_o  => copy_buf_addr,
-         buf_q_i     => copy_buf_q,
-
-         hold_o      => copy_hold,
-         trk_last_o  => copy_trk_last,
-         track_i     => floppy_cur_track,
-         scan_done_i => floppy_scan_done,
-
-         w_sec_i     => wr_sec,
-         w_off_i     => wr_off,
-         w_nsec_o    => copy_w_nsec,
-         w_id_c_o    => copy_w_id_c,
-         w_id_h_o    => copy_w_id_h,
-         w_id_r_o    => copy_w_id_r,
-         w_id_n_o    => copy_w_id_n,
-         w_data_o    => copy_w_data,
-         w_gap3_o    => copy_w_gap3,      -- M4057
-         w_noiam_o   => copy_w_noiam,
-         w_len_o     => copy_w_len,       -- M4061
-         w_dam_o     => copy_w_dam,
-         w_nodam_o   => copy_w_nodam,
-         w_badcrc_o  => copy_w_badcrc,
-
-         busy_o      => copy_busy,
-         done_o      => copy_done,
-         refused_o   => copy_refused,
-         err_code_o  => copy_err,
-         tlm_trk_o   => copy_tlm_trk
-      ); -- i_floppy_copy
-
-   -- La sujecion solo existe en modo copia. En un formateo normal no hay cabecera que leer y
-   -- floppy_scan tiene que arrancar el escritor en cuanto la cabeza este colocada.
-   fmt_hold      <= copy_hold     when (floppy_copy_en_i or wb_active) = '1' else '0';
-   -- M4051: el SALTO tambien existe en modo copia, no solo en reescritura.
-   --
-   -- Nacio en M4035 para el write-back ("esta pista no esta sucia, pasa de largo") y por eso se
-   -- dejo colgado de wb_active a secas. Al hacer que las pistas sin formatear se salten en vez de
-   -- rechazar la imagen, el salto adquirio un SEGUNDO motivo, y con la puerta cerrada floppy_scan
-   -- no lo veia nunca: se quedaba en SC_WAIT_READY esperando a que bajase fmt_hold, que en CP_SKIP
-   -- esta alto. CUELGUE con el motor girando, y sin salida, porque el bit de estado que desmarca
-   -- la opcion necesita scan_done o un rechazo y no llegaba ninguno de los dos.
-   --
-   -- Misma condicion que fmt_hold y scan_trk_last, que son sus dos vecinas por algo.
-   fmt_skip      <= wb_skip      when (floppy_copy_en_i or wb_active) = '1' else '0';
-   scan_trk_last <= copy_trk_last when (floppy_copy_en_i or wb_active) = '1' else
-                    std_logic_vector(to_unsigned(39, 7));
-
-   -- Media vuelta = 6,4 M ciclos. Una pista entera son 12,8 M.
-   floppy_wrote_ok_o <= '1' when unsigned(fmt_wgmax) > to_unsigned(6_400_000, 32) else '0';
-
-   floppy_copy_busy_o    <= copy_busy;
-   floppy_copy_done_o    <= copy_done;
-   floppy_copy_refused_o <= copy_refused;
-
-   i_floppy_dsk : entity work.floppy_dsk
-      generic map (
-         G_CLK_HZ      => G_CLK_HZ
-      )
-      port map (
-         clk_i         => clk_main_i,
-         rst_i         => reset_hard_i,
-
-         start_i       => floppy_dsk_start,
-         track_i       => floppy_cur_track,
-         track_done_i  => floppy_track_done,
-         done_track_i  => floppy_done_track,
-         sect_count_i  => floppy_sect_cnt,
-
-         data_byte_i   => floppy_data_byte,
-         data_valid_i  => floppy_data_valid,
-         data_offset_i => floppy_data_offset,
-         sec_slot_i    => floppy_sec_slot,
-         sec_ok_i      => floppy_sec_ok,
-         id_track_i    => floppy_id_track,
-         id_side_i     => floppy_id_side,
-         id_sector_i   => floppy_id_sector,
-         id_size_i     => floppy_id_size,
-
-         buf_addr_o    => dsk_buf_addr,
-         buf_data_o    => floppy_buf_data_o,
-         buf_we_o      => floppy_buf_we_o,
-
-         img_size_o    => open,
-         busy_o        => open,
-         wr_code_o     => floppy_wr_code_o,
-
-         -- M4019 telemetria
-         finish_i      => scan_done_dly,
-         tlm_seen_i    => floppy_tlm_seen,
-         tlm_revs_i    => floppy_tlm_revs,
-         tlm_idcrc_i   => floppy_tlm_idcrc,
-         tlm_dtcrc_i   => floppy_tlm_dtcrc,
-         tlm_badtrk_i  => floppy_bad_trk,
-         tlm_poscode_i => floppy_pos_code,
-         tlm_flags_i   => floppy_tlm_flags,
-         tlm_pllcells_i => floppy_tlm_pll,
-         tlm_runts_i    => floppy_tlm_runts,
-         tlm_u765_i     => u765_dbg,
-         tlm_wgate_i    => floppy_fmt_wgate,
-         tlm_wdata_i    => floppy_fmt_wdata,
-         tlm_dirty_i    => dirty_snap,          -- M4033
-         tlm_wredge_i   => std_logic_vector(wr_edges_s),   -- M4037
-         tlm_cperr_i    => copy_err,
-         tlm_cptrk_i    => copy_tlm_trk,
-         tlm_gapmax_i   => std_logic_vector(wb_gap_max_s),   -- M4037
-         tlm_fires_i    => std_logic_vector(wb_fires_s),
-         tlm_blk_i      => copy_blocked,
-         tlm_abort_i    => fmt_abort,       -- M4038
-         tlm_idxend_i   => fmt_idxend,
-         tlm_stopst_i   => fmt_stopst,
-         tlm_wgmax_i    => fmt_wgmax,
-         tlm_idxwr_i    => fmt_idxwr,       -- M4039
-         tlm_blind_i    => fmt_blind,
-         tlm_noidx_i    => fmt_noidx,       -- M4052
-         tlm_cycles_i   => std_logic_vector(to_unsigned(work.globals.C_U765_CYCLES, 16)),  -- M4058
-         ok_map_o       => ok_map,          -- M4035
-         tlm_starts_i   => floppy_fmt_starts,
-         tlm_refus_i    => floppy_fmt_refus
-      ); -- i_floppy_dsk
-
-   ----------------------------------------------------------------------------------------------
-   -- CPC4MEGA65 M4B2b-i: recorrido del disco entero
-   --
-   -- Encadena la mecanica y la lectura para comprobar que las 40 pistas se leen igual de bien
-   -- que la pista 0. Valida la ultima pieza de hardware sin probar: la busqueda de pista.
-   ----------------------------------------------------------------------------------------------
-
-   i_floppy_scan : entity work.floppy_scan
-      generic map (
-         G_TRACKS      => 40         -- formato DATA del CPC: 40 pistas de una cara
-      )
-      port map (
-         clk_i         => clk_main_i,
-         rst_i         => reset_hard_i,
-
-         -- CPC4MEGA65 M4C1: el recorrido NO puede correr mientras se formatea. Los dos mueven
-         -- la misma cabeza, y al arrancarlos juntos el escritor formateaba una pista cualquiera
-         -- (la que tocara cuando phys diera "ready" entre dos busquedas) en vez de la 0.
-         -- Con el formateo activo, floppy_phys recalibra a la pista 0 y se queda ahi, que es
-         -- justo donde tiene que escribir.
-         enable_i      => floppy_scan_enable,
-
-         phys_ready_i  => floppy_ready,
-         phys_error_i  => floppy_error_o,
-         seek_track_o  => floppy_seek_track,
-         seek_start_o  => floppy_seek_start,
-
-         mfm_restart_o  => floppy_mfm_restart,
-         mfm_expect_o   => floppy_expect,
-         fmt_mode_i     => floppy_fmt_enable_i,
-         fmt_start_o    => floppy_fmt_start,
-         fmt_done_i     => floppy_fmt_done,
-         fmt_refused_i  => floppy_fmt_refused,
-         fmt_hold_i     => fmt_hold,        -- M4034
-         fmt_skip_i     => fmt_skip,        -- M4035
-         trk_last_i     => scan_trk_last,   -- M4034
-         disk_in_i      => floppy_disk_in,  -- M4052
-         mfm_done_i     => floppy_mfm_done,
-         mfm_count_i    => floppy_sect_cnt,
-         mfm_id_track_i  => floppy_id_track,
-         mfm_id_sector_i => floppy_id_sector,
-
-         scan_done_o   => floppy_scan_done,
-         no_disk_o     => floppy_no_disk_o,   -- M4053
-         bad_tracks_o  => floppy_bad_trk,
-         sect_ref_o    => floppy_sector_count_o,
-         cur_track_o   => floppy_cur_track,
-         dsk_start_o   => floppy_dsk_start,
-         track_done_o  => floppy_track_done,
-         done_track_o  => floppy_done_track,
-         pos_code_o    => floppy_pos_code,
-         id_is_cpc_o   => floppy_id_cpc
-      ); -- i_floppy_scan
-
-   ----------------------------------------------------------------------------------------------
-   -- CPC4MEGA65 M4C1: formateo de pista
-   --
-   -- Es lo unico de este proyecto que puede destruir datos. Ver la cabecera de floppy_write.vhd
-   -- para las cinco condiciones que tienen que cumplirse antes de que f_wgate_o se active.
-   ----------------------------------------------------------------------------------------------
-
-   i_floppy_write : entity work.floppy_write
-      generic map (
-         G_CLK_HZ   => G_CLK_HZ
-      )
-      port map (
-         clk_i      => clk_main_i,
-         rst_i      => reset_hard_i,
-
-         enable_i   => floppy_fmt_enable_i,
-         start_i    => floppy_fmt_start,      -- M4027: un pulso por pista, desde floppy_scan
-         track_i    => floppy_cur_track,      -- M4027: el numero va al campo de ID
-         ready_i    => floppy_ready,
-         index_i    => floppy_index_pulse,
-         wprot_i    => floppy_wprot,
-
-         busy_o     => floppy_fmt_busy_o,
-         done_o     => floppy_fmt_done,
-         refused_o  => floppy_fmt_refused,
-         wrote_full_o => floppy_fmt_full_o,
-
-         -- M4034: modo origen externo. Con la opcion de copia apagada esto vale '0' y el
-         -- modulo formatea exactamente igual que hasta ahora.
-         src_en_i   => floppy_src_en,
-         src_nsec_i => copy_w_nsec,
-         src_id_c_i => copy_w_id_c,
-         src_id_h_i => copy_w_id_h,
-         src_id_r_i => copy_w_id_r,
-         src_id_n_i => copy_w_id_n,
-         src_data_i => copy_w_data,
-         src_gap3_i => copy_w_gap3,       -- M4057
-         src_noiam_i => copy_w_noiam,
-         src_len_i   => copy_w_len,       -- M4061
-         src_dam_i   => copy_w_dam,
-         src_nodam_i => copy_w_nodam,
-         src_badcrc_i => copy_w_badcrc,
-         src_sec_o  => wr_sec,
-         src_off_o  => wr_off,
-
-         f_wgate_o  => f_wgate_o,
-         f_wdata_o  => f_wdata_o,
-         tlm_wgate_o  => floppy_fmt_wgate,
-         tlm_wdata_o  => floppy_fmt_wdata,
-         tlm_starts_o => floppy_fmt_starts,
-         tlm_refus_o  => floppy_fmt_refus,
-         tlm_abort_o  => fmt_abort,       -- M4038
-         tlm_idxend_o => fmt_idxend,
-         tlm_stopst_o => fmt_stopst,
-         tlm_wgmax_o  => fmt_wgmax,
-         tlm_idxwr_o  => fmt_idxwr,       -- M4039
-         tlm_blind_o  => fmt_blind,
-         tlm_noidx_o  => fmt_noidx,
-         tlm_badcrc_o => fmt_badcrc       -- M4061
-      ); -- i_floppy_write
-
-   -- Lo que sale al LED durante el recorrido es el estado del contador por pista; al terminar,
-   -- lo que interesa es el resultado global (ver mega65.vhd).
-   floppy_mfm_done_o <= floppy_mfm_done;
-
+   -- QNICE -> core: el acuse de vdrives. Un solo bit, nivel mantenido durante toda la
+   -- transferencia, asi que xpm_cdc_single es exactamente la primitiva adecuada.
    i_cdc_sd_ack : xpm_cdc_single
       generic map (
          -- SRC_INPUT_REG=1: el ack que llega no es una salida de registro limpia, es el OR de

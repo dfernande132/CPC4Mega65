@@ -275,19 +275,25 @@ signal main_rst               : std_logic;
 constant C_MENU_FLOPPY_OFF     : natural := 10;    -- radio: la disquetera no se usa
 constant C_MENU_FLOPPY_A       : natural := 11;
 constant C_MENU_FLOPPY_B       : natural := 12;
-constant C_MENU_FLOPPY_TEST    : natural := 14;
-constant C_MENU_FLOPPY_FMT     : natural := 16;
-constant C_MENU_FLOPPY_COPY    : natural := 17;   -- M4034: copiar la imagen al disquete
-constant C_MENU_FLOPPY_WB      : natural := 18;   -- M4035: reescribir pistas sucias, a mano
-constant C_MENU_FLOPPY_WBAUTO  : natural := 19;   -- M4035: ...y solo
-constant C_MENU_FLOPPY_DUMP    : natural := 20;   -- M4044: volcar telemetria
-constant C_MENU_FLIP_JOYS      : natural := 24;
-constant C_MENU_HDMI_16_9_50   : natural := 29;
-constant C_MENU_HDMI_4_3_50    : natural := 30;
-constant C_MENU_HDMI_5_4_50    : natural := 31;
-constant C_MENU_CRT_EMULATION  : natural := 35;
-constant C_MENU_HDMI_ZOOM      : natural := 36;
-constant C_MENU_IMPROVE_AUDIO  : natural := 37;
+constant C_MENU_FLOPPY_FMT     : natural := 14;
+constant C_MENU_FLOPPY_COPY    : natural := 15;   -- M4034: copiar la imagen de la OTRA unidad al disquete
+-- M5101 (v1.2): fuera C_MENU_FLOPPY_DUMP (y su linea, 17, con el separador): todo lo que venia
+-- detras baja 2. La linea 35 nueva es solo texto (la version) y no tiene constante.
+constant C_MENU_FLIP_JOYS      : natural := 19;
+constant C_MENU_HDMI_16_9_50   : natural := 24;
+constant C_MENU_HDMI_4_3_50    : natural := 25;
+constant C_MENU_HDMI_5_4_50    : natural := 26;
+constant C_MENU_CRT_EMULATION  : natural := 30;
+constant C_MENU_HDMI_ZOOM      : natural := 31;
+constant C_MENU_IMPROVE_AUDIO  : natural := 32;
+-- M5013: MENU 1.1. OPTM_SIZE 37. Desaparecen "Read disk now", "WRITE BACK TO DISK", "Auto
+-- write-back" y el submenu de pruebas de M5. El firmware (m2m-rom.asm) todavia referencia
+-- CPC_OSM_FLOPPY_TEST y CPC_OSM_FLOPPY_WB, que make_rom.sh genera a partir de ESTAS constantes:
+-- se dejan como ALIAS de FMT y COPY, para que desmarcar "la accion que ya no existe" sea
+-- desmarcar una que si existe y no haga dano (nunca se activan: ningun bit del core las pone).
+-- NO LEER con main_osm_control_i: valen lo mismo que FMT/COPY.
+constant C_MENU_FLOPPY_TEST    : natural := 14;   -- alias de FMT (solo para el firmware)
+constant C_MENU_FLOPPY_WB      : natural := 15;   -- alias de COPY (solo para el firmware)
 
 ---------------------------------------------------------------------------------------------
 -- CPC4MEGA65 M1A: senales QNICE para las dos ROMs de arranque (ver main.vhd)
@@ -365,6 +371,7 @@ signal main_floppy_wb_en      : std_logic;
 signal main_floppy_wb_auto    : std_logic;
 signal main_floppy_wb_active  : std_logic;
 signal main_floppy_wb_pending : std_logic;
+signal main_floppy_spin       : std_logic;
 signal main_floppy_wrote_ok   : std_logic;   -- M4039
 signal main_floppy_dump_en    : std_logic;   -- M4044
 
@@ -376,6 +383,7 @@ signal main_floppy_dump_en    : std_logic;   -- M4044
 --
 -- Solo lectura, cuatro bits, y cruzan de dominio con cdc_stable como todo lo demas.
 signal main_floppy_op_end     : std_logic;   -- M4047
+-- (M5013: main_floppy_test_end eliminada)
 signal main_core_status       : std_logic_vector(4 downto 0);   -- M4052: cinco acciones
 signal qnice_core_status      : std_logic_vector(4 downto 0);
 signal main_floppy_dump_done  : std_logic;   -- M4052
@@ -384,6 +392,12 @@ signal led_end_col            : std_logic_vector(23 downto 0);   -- M4053
 signal led_res_col            : std_logic_vector(23 downto 0) := x"000000";
 signal main_floppy_tgt_b      : std_logic;   -- '1' = la disquetera fisica va a la unidad B:
 signal main_dpll_en           : std_logic;   -- M4023: separador DPLL
+-- M5001: retardo de bloque por cambio de pista. "00" = apagado = core identico a la v1.0.
+signal main_fdc_dly           : std_logic_vector(1 downto 0);
+-- M5003: modo del recorrido. '0' = disco entero, como siempre.
+signal main_floppy_one        : std_logic;
+signal main_floppy_one_num    : std_logic_vector(6 downto 0);
+signal main_floppy_live       : std_logic;   -- M5006
 signal floppy_we_a            : std_logic;
 signal floppy_we_b            : std_logic;
 
@@ -587,10 +601,15 @@ begin
           floppy_wb_auto_i        => main_floppy_wb_auto,
           floppy_wb_active_o      => main_floppy_wb_active,
           floppy_wb_pending_o     => main_floppy_wb_pending,
+          floppy_spin_o           => main_floppy_spin,
           floppy_wrote_ok_o       => main_floppy_wrote_ok,   -- M4039
           floppy_dump_en_i        => main_floppy_dump_en,      -- M4044
          floppy_tgt_b_i          => main_floppy_tgt_b,
          dpll_en_i               => main_dpll_en,
+         fdc_dly_i               => main_fdc_dly,        -- M5001
+         floppy_one_i            => main_floppy_one,     -- M5003
+         floppy_one_num_i        => main_floppy_one_num,
+         floppy_live_i           => main_floppy_live,    -- M5006
          floppy_fmt_enable_i     => main_floppy_fmt_en,
          floppy_density_i        => main_floppy_density,
          floppy_fmt_busy_o       => main_floppy_fmt_busy,
@@ -815,6 +834,15 @@ begin
    -- ultimo contador. El RTL se queda en floppy_mfm.vhd -la sintesis lo elimina sola al estar
    -- el enable constante- por si alguna mecanica rara lo necesitase alguna vez.
    main_dpll_en <= '0';
+
+   -- M5013 (menu 1.1): el modo LIVE es el unico modo de la disquetera. Las pruebas de la fase 0
+   -- (retardo de bloque) y de la fase 1 (leer solo una pista) cumplieron su funcion y salen del
+   -- menu; sus puertos de main.vhd se quedan, atados a su valor neutro.
+   main_fdc_dly        <= "00";
+   main_floppy_one     <= '0';
+   main_floppy_one_num <= (others => '0');
+   main_floppy_live    <= '1';
+
    floppy_we_a       <= main_floppy_buf_we and not main_floppy_tgt_b;
    floppy_we_b       <= main_floppy_buf_we and     main_floppy_tgt_b;
 
@@ -928,8 +956,8 @@ begin
    -- floppy_write escribiendo - y lo unico que cambia es de donde salen los bytes. Asi que la
    -- copia tiene que encender tambien fmt_en; lo que la distingue es main_floppy_copy_en, que
    -- pone a floppy_write en modo origen externo y da el permiso de sujecion a floppy_copy.
-   main_floppy_wb_en   <= main_osm_control_i(C_MENU_FLOPPY_WB) and
-                          not main_osm_control_i(C_MENU_FLOPPY_OFF);
+   -- M5013: la reescritura manual ya no existe en el menu; solo queda la automatica.
+   main_floppy_wb_en   <= '0';
    -- El automatico NO se anula con la disquetera en Off: lo que se anula es la disquetera
    -- entera, asi que el interruptor puede quedarse encendido entre sesiones sin efecto.
    -- M4047: cada bit dice 'LA OPERACION DE ESTA OPCION HA TERMINADO', no 'ha pasado algo'.
@@ -951,13 +979,19 @@ begin
                         (main_floppy_op_end and main_floppy_wb_en)   &
                        (main_floppy_op_end and main_floppy_copy_en) &
                        (main_floppy_op_end and main_osm_control_i(C_MENU_FLOPPY_FMT)) &
-                       (main_floppy_op_end and main_osm_control_i(C_MENU_FLOPPY_TEST));
+                       '0';   -- M5013: ya no hay 'Read disk now'
 
 
-   main_floppy_dump_en <= main_osm_control_i(C_MENU_FLOPPY_DUMP) and
-                          not main_osm_control_i(C_MENU_FLOPPY_OFF);
-   main_floppy_wb_auto <= main_osm_control_i(C_MENU_FLOPPY_WBAUTO) and
-                          not main_osm_control_i(C_MENU_FLOPPY_OFF);
+
+
+   main_floppy_dump_en <= '0';   -- M5101 (v1.2): ya no hay volcado de diagnostico
+   -- M5013: la reescritura automatica esta SIEMPRE activa (con una unidad elegida). Sin ella un
+   -- SAVE no llegaria al disquete. El 'apagado' es la pestana de proteccion del propio
+   -- disquete, que floppy_write respeta.
+   main_floppy_wb_auto <= not main_osm_control_i(C_MENU_FLOPPY_OFF);
+   -- M5013: COPY IMAGE TO DISK funciona tambien en modo live. Copia la imagen de la OTRA unidad
+   -- (copy_buf_q en main.vhd), no el buffer de la disquetera, asi que el mosaico de pistas
+   -- leidas no interviene. (En M5009 lo deje inerte por creer lo contrario: error mio.)
    main_floppy_copy_en <= main_osm_control_i(C_MENU_FLOPPY_COPY) and
                           not main_osm_control_i(C_MENU_FLOPPY_OFF);
    main_floppy_fmt_en <= (main_osm_control_i(C_MENU_FLOPPY_FMT) or main_floppy_copy_en or
@@ -969,8 +1003,9 @@ begin
    -- otras puede afectar a la corriente de escritura. Se deja la polaridad que funciona, y el
    -- 'VERIFICAR' de M4001 se cierra como 'irrelevante aqui, desconocido en general'.
    main_floppy_density <= '1';
-   main_floppy_enable <= (main_osm_control_i(C_MENU_FLOPPY_TEST) and
-                          not main_osm_control_i(C_MENU_FLOPPY_OFF)) or main_floppy_fmt_en;
+   -- M5009: en modo Live elegir la unidad (A: o B:) ya enciende la disquetera; no hace falta
+   -- "Read disk now". Con Off seleccionado sigue sin usarse para nada.
+   main_floppy_enable <= not main_osm_control_i(C_MENU_FLOPPY_OFF);   -- M5013
 
    ---------------------------------------------------------------------------------------
    -- CPC4MEGA65 M4B: el LED "dice" el numero de sectores parpadeando
@@ -1197,7 +1232,10 @@ begin
    -- destello final; cuando ese destello se apaga lo DEVUELVE al LED normal de unidad. Antes se
    -- lo quedaba para siempre mientras la opcion estuviera marcada en el menu, asi que tras una
    -- lectura ya no se veia la actividad del u765.
-   floppy_led_own <= '1' when (main_floppy_enable = '1' and
+   -- M5007: en modo LIVE el LED NO es de diagnostico: es el de un CPC real, rojo mientras el
+   -- motor esta encendido (y azul/amarillo con las mismas reglas de siempre). La disquetera
+   -- fisica ya no "opera" una lectura entera que haya que senalizar con colores.
+   floppy_led_own <= '1' when (main_floppy_enable = '1' and main_floppy_fmt_en = '1' and
                                not (led_finished = '1' and oneshot_cnt = 0))
                               -- M4045: el destello se queda con el LED hasta que expire, pase lo
                               -- que pase con la opcion del menu. Hace falta porque desde esta
@@ -1221,9 +1259,14 @@ begin
    -- disquete y no van a llegar.
    main_drive_led_o     <= floppy_led_on when floppy_led_own = '1' else
                            '1'           when main_floppy_wb_pending = '1' else
+                           '1'           when main_floppy_spin = '1' else   -- M5022
                            (main_drive_active or main_cache_busy);
+   -- M5022: AMARILLO tambien mientras la mecanica gira (hasta ~5 s tras el ultimo acceso):
+   -- sacar el disquete en ese momento es peligroso. El rojo (actividad) manda sobre el amarillo.
    main_drive_led_col_o <= floppy_led_col when floppy_led_own = '1' else
+                           x"FF0000"      when (main_drive_active = '1' and main_floppy_wb_pending = '0') else
                            x"FFFF00"      when main_floppy_wb_pending = '1' else
+                           x"FFFF00"      when main_floppy_spin = '1' else
                            x"0000FF"      when main_cache_busy = '1' else
                            x"FF0000";
 

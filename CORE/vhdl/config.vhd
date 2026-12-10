@@ -94,7 +94,7 @@ constant SCR_WELCOME : string :=
    --
    -- Los .cor publicados son M4059 MAS este cambio de cadena: una linea de texto en la ROM, sin
    -- efecto funcional. Se anota aqui para que la equivalencia quede escrita y no supuesta.
-   "Status: v1.0 (M4061)\n\n" &
+   "Status: v1.2 (M5101)\n\n" &
 
    "Based on MiSTer-devel/Amstrad_MiSTer\n" &
    "Powered by MiSTer2MEGA65,\n" &
@@ -318,7 +318,17 @@ constant OPTM_S_SAVING     : string := "<Saving>";          -- the internal writ
 --             Do use a lower case \n. If you forget one of them or if you use upper case, you will run into undefined behavior.
 --          2. Start each line that contains an actual menu item (multi- or single-select) with a Space character,
 --             otherwise you will experience visual glitches.
-constant OPTM_SIZE         : natural := 40;  -- amount of items including empty lines:
+-- M5013 (menu 1.1): OPTM_SIZE = 37. NO PUEDE VALER 40: la v1.0 mide 40 y el firmware solo acepta
+-- el fichero de ajustes si mide exactamente OPTM_SIZE bytes. Con el mismo tamano, quien actualice de
+-- la v1.0 cargaria SU fichero viejo sobre un menu distinto, con cada opcion en otro sitio.
+-- Con 37 el fichero viejo simplemente no se encuentra y se arranca con los valores por defecto.
+-- Las builds de prueba de M5 usaron 49, 50 y 53 por el mismo motivo.
+-- M5101 (v1.2): OPTM_SIZE = 36 (fuera Dump diagnostics y su separador, entra la linea de la
+-- version). Mismo motivo que arriba: NO puede volver a valer 37 ni 40, o un fichero m2mcfg de la
+-- 1.1 o de la 1.0 (que el firmware solo comprueba por TAMANO) se cargaria sobre este menu con
+-- cada bit en otra linea. Con 36 el viejo se ignora y se arranca con los valores por defecto; la
+-- release lleva su m2mcfg nuevo de 36 bytes.
+constant OPTM_SIZE         : natural := 36;  -- amount of items including empty lines:
                                              -- needs to be equal to the number of lines in OPTM_ITEMS and amount of items in OPTM_GROUPS
                                              -- IMPORTANT: If SAVE_SETTINGS is true and OPTM_SIZE changes: Make sure to re-generate and
                                              -- and re-distribute the config file. You can make a new one using M2M/tools/make_config.sh
@@ -387,34 +397,33 @@ constant OPTM_ITEMS        : string :=
    "\n"                     &    -- 9
    " Off\n"                 &    -- 10   <- C_MENU_FLOPPY_OFF (por defecto)
    " Drive A:\n"            &    -- 11   <- C_MENU_FLOPPY_A
-   " Drive B:\n"            &    -- 12  <- C_MENU_FLOPPY_B
+   " Drive B:\n"            &    -- 12   <- C_MENU_FLOPPY_B
    "\n"                     &    -- 13
-   " Read disk now\n"       &    -- 14  <- C_MENU_FLOPPY_TEST
-   "\n"                     &    -- 15
-   " FORMAT WHOLE DISK !!\n" &   -- 16  <- C_MENU_FLOPPY_FMT (DESTRUYE EL DISQUETE ENTERO)
-    " COPY IMAGE TO DISK !!\n" & -- 17  <- C_MENU_FLOPPY_COPY (DESTRUYE EL DISQUETE ENTERO)
-    " WRITE BACK TO DISK !!\n" & -- 18 <- C_MENU_FLOPPY_WB
-    " Auto write-back\n"     &   -- 19 <- C_MENU_FLOPPY_WBAUTO
-   "\n"                     &    -- 20  <- era " Dump telemetry". Ver OPTM_GROUPS.
-   "\n"                     &    -- 21
-   " Back to main menu\n"   &    -- 22  submenu: fin
+   " FORMAT WHOLE DISK !!\n" &   -- 14  <- C_MENU_FLOPPY_FMT (DESTRUYE EL DISQUETE ENTERO)
+   " COPY IMAGE TO DISK !!\n" &  -- 15  <- C_MENU_FLOPPY_COPY (DESTRUYE EL DISQUETE ENTERO)
+   "\n"                     &    -- 16
+   -- M5101 (v1.2): fuera "Dump diagnostics !!". Volcaba la telemetria de la maquinaria por
+   -- imagen, que ya no existe: con la disquetera por sectores no queda nada que volcar.
+   " Back to main menu\n"   &    -- 17  submenu: fin
+   "\n"                     &    -- 18
+   " Swap joystick ports\n" &    -- 19  <- C_MENU_FLIP_JOYS
+   "\n"                     &    -- 20
+   " HDMI: %s\n"            &    -- 21  submenu HDMI: inicio
+   " HDMI Settings\n"       &    -- 22
    "\n"                     &    -- 23
-   " Swap joystick ports\n" &    -- 24  <- C_MENU_FLIP_JOYS
-   "\n"                     &    -- 25
-   " HDMI: %s\n"            &    -- 26  submenu HDMI: inicio
-   " HDMI Settings\n"       &    -- 27
-   "\n"                     &    -- 28
-   " 720p 50 Hz 16:9\n"     &    -- 29  <- C_MENU_HDMI_16_9_50
-   " 576p 50 Hz 4:3\n"      &    -- 30  <- C_MENU_HDMI_4_3_50
-   " 576p 50 Hz 5:4\n"      &    -- 31  <- C_MENU_HDMI_5_4_50
-   "\n"                     &    -- 32
-   " Back to main menu\n"   &    -- 33  submenu HDMI: fin
-   "\n"                     &    -- 34
-   " HDMI: CRT emulation\n" &    -- 35  <- C_MENU_CRT_EMULATION
-   " HDMI: Zoom-in\n"       &    -- 36  <- C_MENU_HDMI_ZOOM
-   " Audio improvements\n"  &    -- 37  <- C_MENU_IMPROVE_AUDIO
-   "\n"                     &    -- 38
-   " Close Menu\n";              -- 35
+   " 720p 50 Hz 16:9\n"     &    -- 24  <- C_MENU_HDMI_16_9_50
+   " 576p 50 Hz 4:3\n"      &    -- 25  <- C_MENU_HDMI_4_3_50
+   " 576p 50 Hz 5:4\n"      &    -- 26  <- C_MENU_HDMI_5_4_50
+   "\n"                     &    -- 27
+   " Back to main menu\n"   &    -- 28  submenu HDMI: fin
+   "\n"                     &    -- 29
+   " HDMI: CRT emulation\n" &    -- 30  <- C_MENU_CRT_EMULATION
+   " HDMI: Zoom-in\n"       &    -- 31  <- C_MENU_HDMI_ZOOM
+   " Audio improvements\n"  &    -- 32  <- C_MENU_IMPROVE_AUDIO
+   "\n"                     &    -- 33
+   " Close Menu\n"          &    -- 34
+   -- M5101 (v1.2): la version, abajo del todo. Linea de TEXTO: no se puede seleccionar.
+   " CPC4MEGA65 V1.2\n";         -- 35
 
 -- define your own constants here and choose meaningful names
 -- make sure that your first group uses the value 1 (0 means "no menu item", such as text and line),
@@ -430,17 +439,18 @@ constant OPTM_ITEMS        : string :=
 constant OPTM_G_MOUNT_A    : integer := 1;
 constant OPTM_G_MOUNT_B    : integer := 2;
 constant OPTM_G_FLOPPY_TGT : integer := 3;   -- M4B/M4032: Off / Drive A: / Drive B: (radio)
-constant OPTM_G_FLOPPY     : integer := 4;   -- M4A: la accion de leer
-constant OPTM_G_FLOPPY_FMT : integer := 5;   -- M4C1: la accion de FORMATEAR
-constant OPTM_G_FLOPPY_CPY : integer := 6;   -- M4034: copiar la imagen montada al disquete
-constant OPTM_G_FLOPPY_WB  : integer := 7;   -- M4035: reescribir las pistas sucias, a mano
-constant OPTM_G_FLOPPY_WBA : integer := 8;   -- M4035: ...y solo, tras 1 s sin actividad
-constant OPTM_G_FLOPPY_DMP : integer := 9;   -- M4044: volcar la telemetria, diagnostico
-constant OPTM_G_FLIP_JOYS  : integer := 10;   -- M3
-constant OPTM_G_HDMI       : integer := 11;
-constant OPTM_G_CRT        : integer := 12;
-constant OPTM_G_Zoom       : integer := 13;
-constant OPTM_G_Audio      : integer := 14;
+constant OPTM_G_FLOPPY_FMT : integer := 4;   -- M4C1: la accion de FORMATEAR
+constant OPTM_G_FLOPPY_CPY : integer := 5;   -- M4034: copiar la imagen de la OTRA unidad al disquete
+-- M5101 (v1.2): fuera el grupo 6 (Dump diagnostics); los siguientes se renumeran seguidos.
+constant OPTM_G_FLIP_JOYS  : integer := 6;   -- M3
+constant OPTM_G_HDMI       : integer := 7;
+constant OPTM_G_CRT        : integer := 8;
+constant OPTM_G_Zoom       : integer := 9;
+constant OPTM_G_Audio      : integer := 10;
+-- M5013: MENU 1.1. Desaparecen "Read disk now", "WRITE BACK TO DISK", "Auto write-back" y
+-- todo el submenu de pruebas del Milestone 5: el modo live es el UNICO modo de la disquetera
+-- y la reescritura es siempre automatica (el interruptor fisico de proteccion del disquete es
+-- el 'apagado'). Los IDs de grupo se renumeran seguidos.
 
 -- !!! DO NOT TOUCH !!!
 type OPTM_GTYPE is array (0 to OPTM_SIZE - 1) of integer range 0 to 2**OPTM_GTC- 1;
@@ -464,54 +474,32 @@ constant OPTM_GROUPS       : OPTM_GTYPE := ( OPTM_G_TEXT + OPTM_G_HEADLINE,     
                                              OPTM_G_FLOPPY_TGT,                        -- 11 Drive A:
                                              OPTM_G_FLOPPY_TGT,                        -- 12 Drive B:
                                              OPTM_G_LINE,                              -- 13 Line
-                                             OPTM_G_FLOPPY    + OPTM_G_SINGLESEL,      -- 14 Read disk now
-                                             OPTM_G_LINE,                              -- 15 Line
-                                             OPTM_G_FLOPPY_FMT + OPTM_G_SINGLESEL,     -- 16 FORMAT WHOLE DISK !!
-                                             OPTM_G_FLOPPY_CPY + OPTM_G_SINGLESEL,     -- 17 COPY IMAGE TO DISK !!
-                                             OPTM_G_FLOPPY_WB  + OPTM_G_SINGLESEL,     -- 18 WRITE BACK TO DISK !!
-                                             OPTM_G_FLOPPY_WBA + OPTM_G_SINGLESEL + OPTM_G_STDSEL,     -- 19 Auto write-back
-                                             -- M4059: DUMP TELEMETRY, OCULTO PARA LA 1.0.
-                                             --
-                                             -- Es una herramienta NUESTRA y ademas SOBRESCRIBE el
-                                             -- .dsk montado: en un menu de usuario final es una
-                                             -- opcion de nombre inocente que se come un fichero.
-                                             --
-                                             -- La linea se deja VACIA y no seleccionable en vez de
-                                             -- borrarla, y eso no es pereza: quitarla desplazaria
-                                             -- el indice de las SIETE opciones siguientes, lo que
-                                             -- obliga a tocar mega65.vhd, el firmware, y sobre todo
-                                             -- a cambiar OPTM_SIZE - con lo que el m2mcfg que ya
-                                             -- tienen los testers dejaria de valer y perderian sus
-                                             -- ajustes. Asi el menu queda limpio y no se rompe nada.
-                                             --
-                                             -- REACTIVARLO para M5: devolver el texto a OPTM_ITEMS
-                                             -- (indice 20) y esta entrada a
-                                             --    OPTM_G_FLOPPY_DMP + OPTM_G_SINGLESEL
-                                             -- El RTL, el bit de estado y toda la telemetria siguen
-                                             -- exactamente donde estaban.
-                                             OPTM_G_TEXT,                              -- 20 (oculta)
-                                             OPTM_G_LINE,                              -- 21 Line
-                                             OPTM_G_CLOSE + OPTM_G_SUBMENU,            -- 22 Floppy submenu: END
+                                             OPTM_G_FLOPPY_FMT + OPTM_G_SINGLESEL,     -- 14 FORMAT WHOLE DISK !!
+                                             OPTM_G_FLOPPY_CPY + OPTM_G_SINGLESEL,     -- 15 COPY IMAGE TO DISK !!
+                                             OPTM_G_LINE,                              -- 16 Line
+                                             OPTM_G_CLOSE + OPTM_G_SUBMENU,            -- 17 Floppy submenu: END
 
+                                             OPTM_G_LINE,                              -- 18 Line
+                                             OPTM_G_FLIP_JOYS + OPTM_G_SINGLESEL,      -- 19 Swap joystick ports
+                                             OPTM_G_LINE,                              -- 20 Line
+
+                                             OPTM_G_SUBMENU,                           -- 21 HDMI submenu: START ("HDMI: %s")
+                                             OPTM_G_TEXT + OPTM_G_HEADLINE,            -- 22 Headline "HDMI Settings"
                                              OPTM_G_LINE,                              -- 23 Line
-                                             OPTM_G_FLIP_JOYS + OPTM_G_SINGLESEL,      -- 24 Swap joystick ports
-                                             OPTM_G_LINE,                              -- 25 Line
+                                             OPTM_G_HDMI + OPTM_G_STDSEL,              -- 24 720p 50 Hz 16:9, por defecto
+                                             OPTM_G_HDMI,                              -- 25 576p 50 Hz 4:3
+                                             OPTM_G_HDMI,                              -- 26 576p 50 Hz 5:4
+                                             OPTM_G_LINE,                              -- 27 Line
+                                             OPTM_G_CLOSE + OPTM_G_SUBMENU,            -- 28 HDMI submenu: END
 
-                                             OPTM_G_SUBMENU,                           -- 26 HDMI submenu: START ("HDMI: %s")
-                                             OPTM_G_TEXT + OPTM_G_HEADLINE,            -- 27 Headline "HDMI Settings"
-                                             OPTM_G_LINE,                              -- 28 Line
-                                             OPTM_G_HDMI + OPTM_G_STDSEL,              -- 29 720p 50 Hz 16:9, por defecto
-                                             OPTM_G_HDMI,                              -- 30 576p 50 Hz 4:3
-                                             OPTM_G_HDMI,                              -- 31 576p 50 Hz 5:4
-                                             OPTM_G_LINE,                              -- 32 Line
-                                             OPTM_G_CLOSE + OPTM_G_SUBMENU,            -- 33 HDMI submenu: END
+                                             OPTM_G_LINE,                              -- 29 Line
+                                             OPTM_G_CRT     + OPTM_G_SINGLESEL,        -- 30 CRT emulation (on/off)
+                                             OPTM_G_Zoom    + OPTM_G_SINGLESEL,        -- 31 Zoom-in (on/off)
+                                             OPTM_G_Audio   + OPTM_G_SINGLESEL,        -- 32 Audio improvements (on/off)
+                                             OPTM_G_LINE,                              -- 33 Line
 
-                                             OPTM_G_LINE,                              -- 34 Line
-                                             OPTM_G_CRT     + OPTM_G_SINGLESEL,        -- 35 CRT emulation (on/off)
-                                             OPTM_G_Zoom    + OPTM_G_SINGLESEL,        -- 36 Zoom-in (on/off)
-                                             OPTM_G_Audio   + OPTM_G_SINGLESEL,        -- 37 Audio improvements (on/off)
-                                             OPTM_G_LINE,                              -- 38 Line
-                                             OPTM_G_CLOSE                              -- 39 Close Menu
+                                             OPTM_G_CLOSE,                             -- 34 Close Menu
+                                             OPTM_G_TEXT                               -- 35 "CPC4MEGA65 V1.2" (M5101)
                                            );
 
 --------------------------------------------------------------------------------------------------------------------

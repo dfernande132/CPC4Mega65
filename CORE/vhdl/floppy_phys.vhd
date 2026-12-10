@@ -45,6 +45,9 @@ entity floppy_phys is
       -- donde esta la cabeza.
       seek_track_i   : in  std_logic_vector(6 downto 0);
       seek_start_i   : in  std_logic;
+      -- M5100: recalibrar otra vez (la cabeza no esta donde dice el contador: fdc_phys ha visto
+      -- ID de otro cilindro). Solo se acepta en reposo (ready_o), como seek_start_i.
+      recal_i        : in  std_logic := '0';
 
       -- Estado (dominio del core)
       busy_o         : out std_logic;                     -- girando/buscando, aun sin resultado
@@ -282,6 +285,11 @@ begin
                when S_READY =>
                   if enable_i = '0' then
                      state <= S_IDLE;
+                  elsif recal_i = '1' then
+                     -- M5100: el mismo recalibrado que el del arranque
+                     dir_n    <= C_DIR_OUT;
+                     step_cnt <= 0;
+                     state    <= S_RECAL_CHK;
                   elsif seek_start_i = '1' then
                      seek_dest <= unsigned(seek_track_i);
                      state     <= S_SEEK_CHK;
