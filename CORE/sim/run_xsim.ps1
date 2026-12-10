@@ -1,6 +1,6 @@
 # CPC4MEGA65 M5100: bancos de pruebas con xsim (Vivado), para los que llevan SystemVerilog
 # (el u765 real). GHDL no lee Verilog; xsim mezcla los dos lenguajes.
-#   uso: powershell -File E:\CPC4MEGA65\core-m5\CORE\sim\run_xsim.ps1 [-Tb tb_u765_phys]
+#   uso: powershell -File CORE\sim\run_xsim.ps1 [-Tb tb_u765_phys | tb_fdc_u765]   (Vivado 2022.2 en $bin)
 # NO lanzarlo con una build de Vivado en marcha (una sola instancia a la vez).
 param([string]$Tb = 'tb_u765_phys')
 $ErrorActionPreference = 'Stop'

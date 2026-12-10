@@ -1,6 +1,20 @@
 set cur_dir [pwd]
 # ../../CORE/CORE-R6.runs/synth_1/
 
+# CPC4MEGA65 (v1.2): las rutas salen de la ubicacion de este mismo script, no van escritas.
+# Antes eran absolutas (E:/CPC4MEGA65/core/...) y el worktree de desarrollo necesitaba su propia
+# copia editada; peor, una copia sin editar reconstruia el firmware DEL OTRO arbol. Vivado hace
+# "source" de este hook, asi que [info script] es su ruta. Si por lo que sea no lo fuera, la
+# comprobacion de fechas de mas abajo lo detecta: no deja pasar un firmware rancio.
+set m2m_rom_dir [file normalize [file dirname [info script]]]
+set core_vhdl   [file normalize [file join $m2m_rom_dir .. vhdl]]
+
+# Ruta de WSL: "E:/x/y" -> "/mnt/e/x/y".
+if {![regexp {^([A-Za-z]):(.*)$} $m2m_rom_dir -> unidad resto]} {
+   error "CPC4MEGA65: no se reconoce la ruta $m2m_rom_dir como ruta de Windows."
+}
+set m2m_rom_wsl "/mnt/[string tolower $unidad]$resto"
+
 # CPC4MEGA65: Vivado corre nativo en Windows, pero qasm/qasm2rom (M2M/QNICE/tools) son
 # binarios ELF de Linux sin build para Windows, y la deteccion de SO de make_rom.sh
 # (M2M/QNICE/tools/detect.include) tampoco reconoce el $OSTYPE de MSYS/Git Bash - por eso
@@ -9,12 +23,42 @@ set cur_dir [pwd]
 # porque exec trata cualquier salida por stderr como fallo aunque el proceso acabe con
 # codigo 0, y los avisos del preprocesador sobre apostrofes en comentarios .asm van a
 # stderr por diseno de esa herramienta.
-# CPC4MEGA65 M5001: ESTA COPIA VIVE EN EL WORKTREE dev-m5 Y APUNTA A EL, NO A core/.
-# La ruta es absoluta y si se deja la del arbol principal, este hook reconstruye el firmware
-# DEL OTRO HILO y la build de aqui se lleva una m2m-rom.rom que no corresponde a su config.vhd
-# - que es justo el fallo que el comentario de arriba advierte para el caso de no regenerarla.
-# Al fusionar dev-m5 hay que devolver esta linea a core/ o parametrizarla.
-exec wsl.exe -d Ubuntu -- bash -c "cd /mnt/e/CPC4MEGA65/core-m5/CORE/m2m-rom && ./make_rom.sh 2>&1"
+#
+# Ojo con lo que ese "2>&1" hace y lo que NO hace: suprime el pseudo-error "el hijo ha
+# escrito en stderr", nada mas. Un codigo de salida distinto de cero SIGUE reventando el
+# exec. Por eso el catch de aqui abajo sirve de algo.
+if {[catch {exec wsl.exe -d Ubuntu -- bash -c "cd \"$m2m_rom_wsl\" && ./make_rom.sh 2>&1"} salida]} {
+   puts $salida
+   error "CPC4MEGA65: make_rom.sh ha fallado. El firmware QNICE no se ha regenerado."
+}
+puts $salida
+
+# CPC4MEGA65: comprobar el RESULTADO, no el proceso.
+#
+# Un fallo del ensamblado NO se ve en el WNS: el contenido de init de una BRAM no pasa por
+# ningun camino critico, asi que la build sale con timing impecable y firmware rancio. Y lo
+# que se queda rancio es osm_const.asm, el mapa de indices del menu, que make_rom.sh saca
+# de mega65.vhd. Su propio comentario lo dice: un indice corrido no da error de compilacion,
+# solo selecciona la linea equivocada. En este core esa linea puede ser FORMAT WHOLE DISK.
+#
+# De ahi que no baste con mirar si el script devolvio 0. Se mira si el .rom es realmente
+# posterior a todo aquello de lo que depende.
+set rom $m2m_rom_dir/m2m-rom.rom
+
+if {![file exists $rom]} {
+   error "CPC4MEGA65: no existe $rom. El firmware QNICE no se ha generado."
+}
+
+foreach fuente [list \
+      $m2m_rom_dir/m2m-rom.asm \
+      $core_vhdl/mega65.vhd \
+      $core_vhdl/globals.vhd] {
+   if {[file mtime $rom] < [file mtime $fuente]} {
+      error "CPC4MEGA65: $rom es anterior a $fuente. El firmware QNICE esta rancio:\
+             el mapa de indices del menu no corresponde al VHDL que se va a sintetizar."
+   }
+}
+
+puts "CPC4MEGA65: firmware QNICE regenerado y al dia."
 
 cd $cur_dir
-

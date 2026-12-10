@@ -5,15 +5,26 @@
 # (misma nota que build_core.tcl de QL4M65)
 set_param general.maxThreads 8
 
-open_project {E:/CPC4MEGA65/core/CORE/CORE-R6.xpr}
+# CPC4MEGA65 (v1.2): rutas relativas a este script, y placa elegible.
+#
+# Hasta la 1.0.1 las rutas eran absolutas (E:/CPC4MEGA65/core/...) y nadie mas podia compilar
+# sin editarlas. Ahora salen de la carpeta donde esta este fichero (CORE/). La placa la fija
+# build_core_r3.tcl antes de hacer "source" de este; lanzado directamente, es el R6.
+#   vivado -mode batch -source CORE/build_core.tcl       (R6)
+#   vivado -mode batch -source CORE/build_core_r3.tcl    (R3)
+set core_dir [file normalize [file dirname [info script]]]
+if {![info exists board]} { set board R6 }
+puts "CPC4MEGA65: placa $board, proyecto $core_dir/CORE-$board.xpr"
+
+open_project "$core_dir/CORE-$board.xpr"
 
 # Reconstruye el firmware Shell de QNICE (m2m-rom.asm -> m2m-rom.rom) antes de sintetizar -
 # hook estandar de la plantilla M2M (CORE/m2m-rom/synth_pre.tcl ya viene con el proyecto),
 # no un anadido especifico de este core. Sin esto, dualport_2clk_ram podria precargar una
 # m2m-rom.rom obsoleta o inexistente -> pantalla negra pese a sintetizar limpio.
-set_property STEPS.SYNTH_DESIGN.TCL.PRE {E:/CPC4MEGA65/core/CORE/m2m-rom/synth_pre.tcl} [get_runs synth_1]
+set_property STEPS.SYNTH_DESIGN.TCL.PRE "$core_dir/m2m-rom/synth_pre.tcl" [get_runs synth_1]
 
-set core_cpc_dir  {E:/CPC4MEGA65/core/CORE/Amstrad_MiSTer}
+set core_cpc_dir  "$core_dir/Amstrad_MiSTer"
 set t80_dir       "$core_cpc_dir/rtl/T80"
 set ga_dir        "$core_cpc_dir/rtl/GA40010"
 
@@ -113,13 +124,20 @@ set_property file_type SystemVerilog [get_files "$core_cpc_dir/rtl/u765/u765.sv"
 # ella, por eso no aparecen aqui. add_files es idempotente: si el fichero ya esta en el
 # proyecto de una ejecucion anterior, no lo duplica.
 add_files -norecurse -fileset sources_1 [list \
-    "E:/CPC4MEGA65/core/CORE/vhdl/floppy_phys.vhd" \
-    "E:/CPC4MEGA65/core/CORE/vhdl/floppy_mfm.vhd" \
-    "E:/CPC4MEGA65/core/CORE/vhdl/floppy_scan.vhd" \
-    "E:/CPC4MEGA65/core/CORE/vhdl/floppy_dsk.vhd" \
-    "E:/CPC4MEGA65/core/CORE/vhdl/floppy_write.vhd" \
-    "E:/CPC4MEGA65/core/CORE/vhdl/floppy_copy.vhd" \
+    "$core_dir/vhdl/floppy_phys.vhd" \
 ]
+
+# CPC4MEGA65 (v1.2, M5100): la disquetera fisica por sectores (modelo z486). Se escribieron y
+# simularon como VHDL-2008 (GHDL --std=08, xsim --2008), y asi se compilan.
+set fdd_files [list \
+    "$core_dir/vhdl/fdd_mfm_rx.vhd" \
+    "$core_dir/vhdl/fdd_mfm_tx.vhd" \
+    "$core_dir/vhdl/fdc_phys.vhd" \
+    "$core_dir/vhdl/fdd_util.vhd" \
+    "$core_dir/vhdl/cpc_fdd.vhd" \
+]
+add_files -norecurse -fileset sources_1 $fdd_files
+set_property file_type {VHDL 2008} [get_files $fdd_files]
 
 # CPC4MEGA65: si el log de sintesis da mas casos de [Synth 8-10632]/[Synth 8-1873]/
 # [Synth 8-2671] (construcciones SystemVerilog en un fichero marcado como Verilog puro) en
@@ -140,6 +158,18 @@ if {[get_property PROGRESS [get_runs synth_1]] != "100%"} {
     close_project
     exit 1
 }
+
+# CPC4MEGA65 (M5003): directivas de implementacion mas agresivas.
+#
+# El camino critico de las builds de la M5 estaba ENTERO dentro de la HyperRAM del framework
+# (IDDR -> FIFO del receptor, hr_rwds): 0 niveles de logica, routing puro, y nuestro RTL no
+# aparece en el. La primera build de la M5 fallo timing ahi (WNS -0.106 ns) anadiendo un 0,09%
+# de LUTs. Pedirle a Vivado mas esfuerzo no toca ni el RTL ni las constraints. Ademas los xdc
+# llevan el pblock de la HyperRAM de M2M develop (ver doc/m2m/exceptions.md).
+set_property STEPS.PLACE_DESIGN.ARGS.DIRECTIVE ExtraTimingOpt [get_runs impl_1]
+set_property STEPS.ROUTE_DESIGN.ARGS.DIRECTIVE Explore [get_runs impl_1]
+set_property STEPS.POST_ROUTE_PHYS_OPT_DESIGN.IS_ENABLED true [get_runs impl_1]
+set_property STEPS.POST_ROUTE_PHYS_OPT_DESIGN.ARGS.DIRECTIVE AggressiveExplore [get_runs impl_1]
 
 launch_runs impl_1 -to_step write_bitstream -jobs 8
 wait_on_run impl_1
