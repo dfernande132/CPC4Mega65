@@ -298,6 +298,7 @@ signal main_rom_amsdos_q_a    : std_logic_vector(7 downto 0);
 -- relacion de fase que tienen en el core original (div[2:0]=0 implica div[1:0]=0).
 signal cen_16_div : unsigned(2 downto 0) := (others => '0');
 signal cen_16     : std_logic := '0';
+signal cen_32     : std_logic := '0';   -- M5104: pixel de salida del scandoubler (video_ce_ovl_o)
 signal cen_u765   : std_logic := '0';
 
 -- Interfaz de memoria de Amstrad_motherboard hacia el subsistema de memoria (seccion de
@@ -603,6 +604,7 @@ begin
          else
             cen_u765 <= '0';
          end if;
+         cen_32 <= not cen_16_div(0);   -- M5104: 32MHz, uno de cada dos ciclos (overlay VGA)
       end if;
    end process;
 
@@ -820,18 +822,21 @@ begin
    video_hblank_o <= rv_hblank       when core_in_reset = '1' else cm_hblank;
    video_vblank_o <= rv_vblank       when core_in_reset = '1' else cm_vblank;
    video_ce_o     <= cen_16;   -- reloj de pixel nativo del CPC = 16MHz (modo 640, el mas rapido)
-   -- CPC4MEGA65: video_ce_ovl_o NO puede ser igual a video_ce_o salvo que la resolucion
-   -- nativa ya sea VGA_DX x VGA_DY (720x576) - no es nuestro caso (max 640 en modo 2). La
-   -- wiki de Video Pipeline (S2.5/S4.4) avisa explicitamente de esto: derivar el enable de
-   -- overlay del reloj de pixel NATIVO en vez de uno que de suficientes pulsos por linea
-   -- "doblada" hace que el mezclador del escalador de linea y el sincronismo regenerado
-   -- batan entre si (patron de peine/ondulacion, HSYNC con periodo inestable, monitores
-   -- analogicos perdiendo el sync) - sintoma consistente con "ruido" visto en HDMI y "nada"
-   -- en VGA. Seguimos el patron de C64MEGA65 para un core con raster real (no panel fijo
-   -- como el Game Boy, que necesita enganchar el enable al propio contador del scandoubler):
-   -- en modo Estandar (sin retro15kHz, que no soportamos hasta M3), simplemente sin gating -
-   -- el mezclador muestrea en cada ciclo de clk_main_i, de sobra para 720 muestras por linea.
-   video_ce_ovl_o <= '1';
+   -- CPC4MEGA65 (v1.2, M5104): video_ce_ovl_o es el pixel de SALIDA del scandoubler (wiki
+   -- Video Pipeline S2.5/S4.4): tiene que dar VGA_DX pulsos por linea visible doblada, porque
+   -- con el se dibuja el menu por VGA (vga_recover_counters cuenta columnas con el) y se
+   -- muestrea la imagen. Para el CPC eso es 2 x 16MHz = 32MHz: la zona visible (48 us nativos,
+   -- 24 us doblada) da 768 pulsos, y los 720 de VGA_DX caben con 48 de holgura.
+   --
+   -- Hasta la M5103 valia '1' (64MHz, como el C64, que corre a 31,5MHz): 1536 pulsos por linea
+   -- visible, y el menu por VGA salia a media anchura y pegado a la izquierda (la bienvenida
+   -- ocupaba el 47% de la pantalla). El Oric65 lo tiene bien por casualidad: su reloj de 24MHz
+   -- da 480 pulsos = su VGA_DX.
+   --
+   -- Sin batido: cada pixel de salida dura 2 ciclos de clk_main_i y la linea son 4096 ciclos
+   -- (1024 de cen_16), asi que cen_32 cae siempre en la misma fase de cada pixel y del HSYNC
+   -- doblado. La imagen del CPC por VGA no cambia: se toma cada pixel de salida una vez.
+   video_ce_ovl_o <= cen_32;
 
    -- Descentra la muestra sin signo de 8 bits (0..255, centro 128) a con signo (-128..127)
    -- invirtiendo el bit de signo - identico a restar 128 en aritmetica de complemento a 2 -

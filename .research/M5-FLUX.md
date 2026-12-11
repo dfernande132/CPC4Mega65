@@ -881,3 +881,31 @@ hasta que la pista cabe en 6125 bytes. Se pueden formatear 10 sectores (gap <= 2
   en GitHub. QNICE 5ccb507 ya esta en sy2002/QNICE-FPGA (rama dev-V1.61).
 * build_core.tcl / build_core_r3.tcl / synth_pre.tcl ya no llevan rutas absolutas ([info script]).
   build_core_m5*.tcl y check_syntax_m5.tcl quedan sin commitear: son del worktree.
+
+## 2026-12-11 - M5104: CPC Doctor media 150 rpm
+
+* Sintoma (R6, M5103): la prueba de giro de CPC Doctor da 150 rpm; todo lo demas del disco bien.
+* Como mide (DOCTOR.BIN descomprimido, LZ propio en &A5B2, rutina &37BA-&37F6): READ DATA
+  46 00 00 00 00 00 00 2A FF (C=0 H=0 R=0 N=0) dos veces seguidas, contando el bucle de espera
+  de RQM. El primero acaba en un indice; el segundo dura dos indices = 2 vueltas en un 765.
+  AC95 en decimas de rpm, 0BB8 = 300,0.
+* Causa: fdc_phys marcaba wrong_cyl con cualquier ID de C distinto del pedido, y en S_EVAL eso
+  disparaba recalibrado + otra tanda de dos indices: 4 vueltas -> 150 rpm (la cabeza estaba en
+  otra pista tras cargar el programa, los ID decian C=pista, el comando C=0).
+* Arreglo: head_off = ID con C distinto del pedido Y del cilindro de la cabeza (r_cyl). Solo
+  head_off recalibra (pasos perdidos de verdad). wrong_cyl sigue dando el WC del estado.
+* tb_fdc_phys: caso nuevo "RPM", dos READ de 0/0/00 con la cabeza en 11: el segundo 390-410 ms
+  y sin recalibrado. El de pasos perdidos (cabeza saltada a 17 con pcn 20) sigue recalibrando.
+
+## 2026-12-11 - M5104: el menu por VGA a media anchura
+
+* Foto del usuario (monitor Fujitsu Siemens, M5103): la bienvenida por VGA ocupa ~46% del ancho,
+  pegada a la izquierda, letras estrechas. En el Oric65 sale centrada y llena.
+* Causa: video_ce_ovl_o <= '1' desde M1 (64MHz). La wiki (S2.5) pide VGA_DX pulsos por linea
+  visible doblada. Zona visible CPC 48 us nativos = 24 us doblada = 1536 ciclos de 64MHz: los 720
+  del menu eran el 47%. Oric: 24MHz x 20 us = 480 = su VGA_DX.
+* Arreglo: cen_32 (not cen_16_div(0), registrado) -> video_ce_ovl_o. 768 pulsos visibles, el menu
+  720 (6% de holgura a la derecha). scandoubler.v sin hq2x saca un pixel cada 2 ciclos (ce_x2o) y
+  rearma en el HSYNC doblado (2048 ciclos, multiplo de 4): fase fija, sin batido. La imagen del
+  CPC no cambia (cada pixel de salida se muestrea una vez).
+* Cambia tambien la posicion del menu de opciones por VGA (ahora como en HDMI): mirar en placa.

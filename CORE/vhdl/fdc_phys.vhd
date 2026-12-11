@@ -193,7 +193,14 @@ architecture rtl of fdc_phys is
 
    -- por intento
    signal ids       : unsigned(7 downto 0) := (others => '0');    -- ID buenos en este intento
-   signal wrong_cyl : std_logic := '0';
+   signal wrong_cyl : std_logic := '0';   -- algun ID con C distinto del pedido (WC)
+   -- M5104: algun ID con C distinto del pedido Y del cilindro donde deberia estar la cabeza.
+   -- Solo eso son pasos perdidos y merece recalibrar. Que el CPC pida un C que no es el de la
+   -- pista (C=0 con la cabeza en otra) es un ND/WC normal: un 765 da el error a los dos
+   -- indices, sin mas. CPC Doctor (de RPM, de Brice Rive, Philippe Depre y Simon Owen) mide
+   -- el giro cronometrando eso, un READ DATA de C=0 R=0: con el recalibrado y la segunda
+   -- tanda eran 4 vueltas y salia 150 rpm.
+   signal head_off  : std_logic := '0';
 
    -- escritura
    type t_wram is array (0 to 511) of std_logic_vector(7 downto 0);
@@ -498,6 +505,9 @@ begin
                            id_ev_v <= id_c & id_h & id_r & id_n;
                            if id_c /= r_c then
                               wrong_cyl <= '1';
+                              if id_c /= '0' & r_cyl then
+                                 head_off <= '1';
+                              end if;
                            end if;
                            if id_n = x"02" then
                               id_fresh <= '1';
@@ -630,6 +640,7 @@ begin
                   revs      <= 0;
                   ids       <= (others => '0');
                   wrong_cyl <= '0';
+                  head_off  <= '0';
                   tmr       <= C_CAP_TO;
                   if r_op = "10" then
                      st <= S_RID;
@@ -682,7 +693,7 @@ begin
                if ids = 0 then
                   err <= x"0001";                   -- MA
                   st  <= S_DONE;
-               elsif wrong_cyl = '1' and recal_done = '0' and
+               elsif head_off = '1' and recal_done = '0' and
                      not (seen(r_slot) = '1' and seen_id(r_slot) = r_chr) then
                   recal_done <= '1';
                   recal_o    <= '1';

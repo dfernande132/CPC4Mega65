@@ -285,6 +285,7 @@ begin
       end procedure read_id;
 
       variable v_t : time;
+      variable v_rc : std_logic_vector(15 downto 0);
    begin
       wait for 1 us;
       rst <= '0';
@@ -321,6 +322,18 @@ begin
       ask(39, 0, 16#C9#, x"0000", "39/0/C9");
       -- el CPC pide un cilindro en el ID que no es donde esta la cabeza
       ask(10, 0, 16#C1#, x"1004", "ID C=10 con la cabeza en 11: ND, WC", cyl => 11);
+
+      -- M5104: como mide el giro CPC Doctor: READ DATA de C=0 R=0 con la cabeza en otra pista,
+      -- dos seguidos. El primero acaba en un indice; el segundo dura justo dos vueltas (400 ms
+      -- a 300 rpm), como en un 765, y sin recalibrar (los ID son de la pista de la cabeza)
+      v_rc := stat(159 downto 144);
+      request("00", 0, 0, 0, 0, 11, 4 sec, v_t);
+      check(done = req and err = x"1004", "RPM: 0/0/00 con la cabeza en 11: ND, WC (" &
+            to_hstring(err) & ")");
+      request("00", 0, 0, 0, 0, 11, 4 sec, v_t);
+      check(done = req and err = x"1004" and v_t > 390 ms and v_t < 410 ms,
+            "RPM: el segundo dura dos vueltas: " & integer'image(v_t / 1 ms) & " ms");
+      check(stat(159 downto 144) = v_rc, "RPM: sin recalibrar");
 
       -- READ ID
       read_id(12, 0, x"0000", "READ ID en 12/0 (el siguiente ID que pase)", x"0C000002");

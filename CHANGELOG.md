@@ -1,7 +1,7 @@
 CPC4MEGA65 Changelog
 ====================
 
-Version 1.2 (build M5103)
+Version 1.2 (build M5104)
 -------------------------
 
 **The MEGA65's internal floppy drive is now a real-time CPC drive.**
@@ -57,6 +57,18 @@ longer exists.
   holds the core in reset, and a CPC in reset produces no video sync, so a VGA
   monitor showed nothing until a key was pressed (HDMI was fine). The core now
   outputs black with standard PAL sync while it is in reset.
+- **VGA: the menus have their proper size and place.** The menu overlay on the
+  VGA output was clocked at twice the scandoubled pixel rate, so the welcome
+  screen and the menus came out at half width, pushed to the left. It now
+  runs at the scandoubled pixel rate (32 MHz) as the framework expects. The
+  CPC picture itself is unchanged.
+- **Drive speed tests read 300 rpm.** CPC Doctor (from RPM by Brice Rive,
+  Philippe Depré and Simon Owen) times a read of a sector that does not exist
+  (C=0, R=0) with the head on another track. A uPD765 gives "not found" after
+  two index pulses. The core also took the foreign cylinder numbers as lost
+  steps, recalibrated and searched two more revolutions, so the test read
+  150 rpm. It now recalibrates only when the IDs match neither the requested
+  cylinder nor the one the head should be on.
 - The settings file has a new size because the menu changed: **use the
   `m2mcfg` that comes with this release.** With an old one the core starts
   with default settings and does not save them.
