@@ -1,7 +1,7 @@
 CPC4MEGA65 Changelog
 ====================
 
-Version 1.2 (build M5102)
+Version 1.2 (build M5103)
 -------------------------
 
 **The MEGA65's internal floppy drive is now a real-time CPC drive.**
@@ -53,6 +53,10 @@ longer exists.
 ### Also in this version
 
 - The 1.0.1 RAM fix (128 KB, not 192) is included.
+- **VGA: the welcome screen is visible.** While it is on screen the framework
+  holds the core in reset, and a CPC in reset produces no video sync, so a VGA
+  monitor showed nothing until a key was pressed (HDMI was fine). The core now
+  outputs black with standard PAL sync while it is in reset.
 - The settings file has a new size because the menu changed: **use the
   `m2mcfg` that comes with this release.** With an old one the core starts
   with default settings and does not save them.

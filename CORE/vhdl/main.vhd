@@ -428,6 +428,15 @@ signal mb_red, mb_green, mb_blue : std_logic_vector(1 downto 0);
 signal mb_hsync, mb_vsync, mb_hblank, mb_vblank : std_logic;
 signal mb_audio_l, mb_audio_r : std_logic_vector(7 downto 0);
 
+-- CPC4MEGA65 (v1.2, M5103): salida de color_mix, y sincronismos propios para cuando el core esta
+-- en reset (ver "Sincronismos durante el reset", junto a i_color_mix).
+signal cm_red, cm_green, cm_blue : std_logic_vector(7 downto 0);
+signal cm_hs, cm_vs, cm_hblank, cm_vblank : std_logic;
+signal core_in_reset : std_logic;
+signal rv_h          : unsigned(9 downto 0) := (others => '0');   -- 1024 x 62,5 ns = 64 us
+signal rv_v          : unsigned(8 downto 0) := (others => '0');   -- 312 lineas
+signal rv_hs, rv_vs, rv_hblank, rv_vblank : std_logic := '0';
+
 -- Teclado: fila seleccionada por el i8255 (Y) / columna leida por el YM2149 (X) - ver
 -- CORE/vhdl/keyboard.vhd y doc/m2m/exceptions.md (submodulo "hid" original quitado)
 signal mb_kbd_row : std_logic_vector(3 downto 0);
@@ -746,14 +755,70 @@ begin
          VSync_in   => mb_vsync,
          HBlank_in  => mb_hblank,
          VBlank_in  => mb_vblank,
-         R_out      => video_red_o,
-         G_out      => video_green_o,
-         B_out      => video_blue_o,
-         HSync_out  => video_hs_o,
-         VSync_out  => video_vs_o,
-         HBlank_out => video_hblank_o,
-         VBlank_out => video_vblank_o
+         R_out      => cm_red,
+         G_out      => cm_green,
+         B_out      => cm_blue,
+         HSync_out  => cm_hs,
+         VSync_out  => cm_vs,
+         HBlank_out => cm_hblank,
+         VBlank_out => cm_vblank
       ); -- i_color_mix
+
+   ----------------------------------------------------------------------------------------------
+   -- CPC4MEGA65 (v1.2, M5103): Sincronismos durante el reset.
+   --
+   -- EL FALLO: por VGA la pantalla de bienvenida no se veia; el monitor se quedaba en negro hasta
+   -- pulsar espacio. Por HDMI si se veia. El firmware de M2M deja el core EN RESET todo el rato
+   -- que la bienvenida esta en pantalla (WELCOME_AT_RESET), y el CRTC del CPC en reset no da
+   -- HSYNC ni VSYNC. crt_filter.v mantiene el HSYNC por inercia -solo si ya ha medido alguna
+   -- linea, asi que en el primer arranque ni eso- pero el VSYNC no. La salida VGA es la imagen
+   -- del core doblada por el scandoubler, con el menu superpuesto (video_overlay), asi que sin
+   -- sincronismos del core no hay cuadro. Por HDMI no pasa porque ascal tiene su propia
+   -- temporizacion de salida.
+   --
+   -- EL ORIC65 tuvo el mismo fallo y lo arreglo dejando su ULA fuera del reset de M2M. Aqui no
+   -- vale: los sincronismos del CPC salen de los registros del CRTC, que programa el firmware
+   -- del CPC, y en el primer arranque (bienvenida) la CPU todavia no ha ejecutado nada.
+   --
+   -- LA SOLUCION: mientras el core esta en reset, la salida de video es negro con unos
+   -- sincronismos PAL generados aqui, con las mismas medidas que da crt_filter con el CRTC
+   -- programado por el firmware del 6128: linea de 64 us con HSYNC de 4 us, 312 lineas, VSYNC
+   -- de 2 lineas, y la misma zona visible (blankgen de crt_filter.v: HBLANK fuera de 12,25 us a
+   -- 60,25 us desde el HSYNC; VBLANK fuera de las lineas 30 a 302). Al salir del reset vuelve
+   -- la salida del CRTC, que el firmware reprograma en el primer milisegundo. No se toca ni el
+   -- core de MiSTer ni M2M.
+   ----------------------------------------------------------------------------------------------
+
+   core_in_reset <= reset_soft_i or reset_hard_i;
+
+   p_reset_video : process (clk_main_i)
+   begin
+      if rising_edge(clk_main_i) then
+         if cen_16 = '1' then
+            rv_h <= rv_h + 1;                        -- da la vuelta sola en 1024
+            if rv_h = 1023 then
+               if rv_v = 311 then
+                  rv_v <= (others => '0');
+               else
+                  rv_v <= rv_v + 1;
+               end if;
+            end if;
+
+            rv_hs     <= '1' when rv_h < 64 else '0';                    -- 4 us
+            rv_hblank <= '1' when rv_h < 196 or rv_h >= 964 else '0';   -- 12,25 us .. 60,25 us
+            rv_vs     <= '1' when rv_v < 2 else '0';                     -- 2 lineas
+            rv_vblank <= '1' when rv_v < 30 or rv_v >= 302 else '0';
+         end if;
+      end if;
+   end process p_reset_video;
+
+   video_red_o    <= (others => '0') when core_in_reset = '1' else cm_red;
+   video_green_o  <= (others => '0') when core_in_reset = '1' else cm_green;
+   video_blue_o   <= (others => '0') when core_in_reset = '1' else cm_blue;
+   video_hs_o     <= rv_hs           when core_in_reset = '1' else cm_hs;
+   video_vs_o     <= rv_vs           when core_in_reset = '1' else cm_vs;
+   video_hblank_o <= rv_hblank       when core_in_reset = '1' else cm_hblank;
+   video_vblank_o <= rv_vblank       when core_in_reset = '1' else cm_vblank;
    video_ce_o     <= cen_16;   -- reloj de pixel nativo del CPC = 16MHz (modo 640, el mas rapido)
    -- CPC4MEGA65: video_ce_ovl_o NO puede ser igual a video_ce_o salvo que la resolucion
    -- nativa ya sea VGA_DX x VGA_DY (720x576) - no es nuestro caso (max 640 en modo 2). La
