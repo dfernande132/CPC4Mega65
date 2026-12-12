@@ -14,9 +14,10 @@ CPC4MEGA65 / CoreCPC:
   CPC4MEGA65 is an Amstrad CPC 6128 core for the MEGA65, ported on top of
   the MiSTer2MEGA65 framework and built on the MiSTer-devel Amstrad_MiSTer
   core. The MEGA65-specific work in this repository - the integration
-  with MiSTer2MEGA65, the real 3.5" floppy drive subsystem (MFM
-  data separator and writer, the sector-by-sector link between the
-  u765 and the physical drive, formatter and disk copier) and the
+  with MiSTer2MEGA65, the real 3.5" floppy drive subsystem (the drive
+  mechanics, the sector-by-sector link between the u765 and the
+  physical drive, formatter and disk copier, built on the floppy code
+  of the z486 core listed below) and the
   rest of the MEGA65 port - was done by Jose Daniel Fernandez Santos
   (dfsantos), with the assistance of Claude Code (Anthropic) as an AI
   pair-programming tool throughout the design, debugging and
@@ -53,6 +54,21 @@ Other than that and my own work, CoreCPC uses:
 
   * MiSTer2MEGA65 by The MiSTer2MEGA65 Development Team
     https://github.com/sy2002/MiSTer2MEGA65
+
+  * Internal floppy drive code from z486 for MEGA65 by TiwazM: the MFM data
+    separator (fdd_mfm_rx.vhd, unchanged), the MFM writer (fdd_mfm_tx.vhd,
+    with the deleted-data mark added), the sector-level drive logic that
+    fdc_phys.vhd is based on, and the drive model used in the simulations.
+    Its design is also the model for driving the drive sector by sector.
+    https://github.com/TiwazM/z486MEGA65
+
+  * Digital PLL of the MFM data separator: physical_fdd_bits from AExp by
+    sy2002, which reached this core through z486
+    https://github.com/sy2002/AExp
+
+  * Megamiga by johansmolinski was a reference for the physical drive's
+    mechanics (no code taken from it)
+    https://github.com/johansmolinski/Megamiga
 
   * QNICE Co-Processor and System-on-a-Chip for file operations and on-screen-menu by The QNICE Development Team
     https://github.com/sy2002/QNICE-FPGA

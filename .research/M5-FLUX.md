@@ -909,3 +909,17 @@ hasta que la pista cabe en 6125 bytes. Se pueden formatear 10 sectores (gap <= 2
   rearma en el HSYNC doblado (2048 ciclos, multiplo de 4): fase fija, sin batido. La imagen del
   CPC no cambia (cada pixel de salida se muestrea una vez).
 * Cambia tambien la posicion del menu de opciones por VGA (ahora como en HDMI): mirar en placa.
+
+2026-12-12 - v1.2.1 (M5105): Zoom-in con las medidas del CPC
+  * Issue #2 (Joe3f00ff): 720p "cuadrado". No es el core: su Philips 196V4L (1366x768) encoge el
+    720p a 4:3 (sale igual en el C64; MJoergen/C64MEGA65#263). En un monitor normal el 720p sale
+    4:3 bien (fotos del usuario, monitor Anker).
+  * Al probar Zoom-in como salida para ese monitor: salia un cuarto de pantalla. crop.vhd de M2M
+    trae las medidas del C64 fijas (320x200, X 19..366, Y 31..238). Ahora las del CPC: zona
+    visible 768x273, papel en x=60, y=40 (blankgen + CRTC del 6128: la fila visible v es la
+    linea 242+v del CRTC, el papel empieza en v=70 = y 40). Zoom = 768x208 (y 36..243), 1,75:1.
+  * Zoom solo en 720p (mega65.vhd). exceptions.md actualizado. .research/tb_crop.vhd: 273/768
+    sin zoom, 208/768 con zoom.
+  * Cambio de plan (mismo dia): no habra 1.2.1. Este arreglo entra en la 1.2 como build M5105 y
+    se vuelve a publicar la release v1.2 (etiqueta movida al commit nuevo, .cor sustituidos). La
+    build M5105 con "v1.2.1" (R6 acabada, WNS +0.057) se descarta; R3 parada a medias.

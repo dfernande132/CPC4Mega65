@@ -491,3 +491,26 @@ sin cambios.
 
 **Al actualizar el u765 de MiSTer**: rehacer a mano; los cambios son locales a los estados
 citados.
+
+### `M2M/vhdl/av_pipeline/crop.vhd`: el recorte de "HDMI: Zoom-in" con las medidas del CPC (v1.2, M5105, 2026-12-12)
+
+**Que**: las constantes del recorte. El framework las trae con las medidas del C64 (320x200 y sus
+bordes) escritas a mano. Ahora son las del CPC: la zona visible que deja `blankgen` en
+`rtl/crt_filter.v` mide 768x273 a 16 MHz, y el papel (640x200, con el CRTC como lo programa el
+firmware del 6128: R4=38, R6=25, R7=30) empieza 60 puntos a la derecha del borde izquierdo y 40
+lineas por debajo del borde de arriba. El zoom deja todo el ancho y 4 lineas de borde encima y
+debajo del papel: 768x208, que es 1,75:1 y llena una salida 16:9 estirandola menos de un 2%.
+Etiqueta en el codigo: `CPC4MEGA65 (v1.2, M5105)`.
+
+**Por que**: con las medidas del C64, el recorte se quedaba con la esquina superior izquierda de
+la pantalla del CPC (puntos 19 a 366 de 768, lineas 31 a 238 de 273) y Zoom-in mostraba como una
+cuarta parte de la imagen, estirada. Pasaba desde la 1.0.
+
+**Junto con esto**, en `CORE/vhdl/mega65.vhd` (nuestro) Zoom-in solo se aplica en 720p: en los
+modos 576p la salida es 4:3 y los 768x208 saldrian estirados en vertical.
+
+**Verificado** con `.research/tb_crop.vhd` (GHDL: la temporizacion del CPC contra `crop.vhd`): sin zoom
+273 lineas de 768 puntos; con zoom 208 lineas (36 a 243 de la zona visible) de 768.
+
+**Al actualizar M2M**: si `crop.vhd` sigue con constantes fijas, volver a poner estas. Si pasa a
+tener generics, darselos desde el core y quitar esta excepcion.

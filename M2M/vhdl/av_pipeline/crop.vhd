@@ -40,15 +40,28 @@ end entity crop;
 
 architecture synthesis of crop is
 
-   -- These constants are properties of the input stream
-   constant LEFT_BORDER_IN    : natural := 33;
-   constant TOP_BORDER_IN     : natural := 35;
-   constant IMAGE_SIZE_X      : natural := 320;
+   -- CPC4MEGA65 (v1.2, M5105): the constants below were the C64's (320x200 with its borders, as
+   -- the framework ships them). On the CPC they cropped the top-left corner of the screen and
+   -- "HDMI: Zoom-in" showed about a quarter of the picture, stretched. See doc/m2m/exceptions.md.
+   --
+   -- The CPC's input stream (CORE/vhdl/main.vhd, video_ce_o = 16 MHz), with the CRTC as the
+   -- 6128 firmware programs it (R4=38, R6=25, R7=30) and the visible window that blankgen in
+   -- rtl/crt_filter.v cuts: 768 pixels (48 us) x 273 lines. The paper (640x200) starts 60 pixels
+   -- (3.75 us) after the left edge and 40 lines below the top edge; the right border is 68
+   -- pixels and the bottom one 33 lines.
+   --
+   -- Zoom keeps the full width and leaves 4 lines of border above and below the paper:
+   -- 768x208. The whole 768x273 window is shown as 4:3, so 768x208 is 4/3*273/208 = 1.75,
+   -- and 720p at full width (16:9 = 1.78) stretches it by under 2%. A program that moves the
+   -- screen outside the standard paper area loses what falls outside those lines.
+   constant LEFT_BORDER_IN    : natural := 60;
+   constant TOP_BORDER_IN     : natural := 40;
+   constant IMAGE_SIZE_X      : natural := 640;
    constant IMAGE_SIZE_Y      : natural := 200;
 
    -- These are the new desired borders
-   constant LEFT_BORDER_NEW   : natural := 14;
-   constant RIGHT_BORDER_NEW  : natural := 14;
+   constant LEFT_BORDER_NEW   : natural := 60;    -- CPC4MEGA65: full width (was 14)
+   constant RIGHT_BORDER_NEW  : natural := 68;    -- CPC4MEGA65: full width (was 14)
    constant TOP_BORDER_NEW    : natural := 4;
    constant BOTTOM_BORDER_NEW : natural := 4;
 

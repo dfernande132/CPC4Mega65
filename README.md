@@ -234,6 +234,12 @@ See `AUTHORS`. In short: the Amstrad CPC hardware is Amstrad plc's, the MiSTer
 core is the MiSTer Development Team's, the framework is MiSTer2MEGA65's, and
 the MEGA65 port is mine. **No Amstrad ROMs are included.**
 
+The internal floppy drive builds on the floppy code of **z486 for MEGA65** by
+TiwazM: its MFM data separator and writer are used here, and the way it drives
+the drive sector by sector is the model this core follows. The data separator's
+digital PLL comes from sy2002's **AExp**. **Megamiga** by johansmolinski was a
+useful reference for the drive mechanics.
+
 Particular thanks to **sy2002** for MiSTer2MEGA65 and for his help along the
 way. The framework is what makes a port like this the work of weeks rather than
 months - the QNICE Shell, the on-screen menu, the HDMI pipeline and the SD card

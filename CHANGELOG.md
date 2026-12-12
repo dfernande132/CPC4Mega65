@@ -1,7 +1,7 @@
 CPC4MEGA65 Changelog
 ====================
 
-Version 1.2 (build M5104)
+Version 1.2 (build M5105)
 -------------------------
 
 **The MEGA65's internal floppy drive is now a real-time CPC drive.**
@@ -25,10 +25,13 @@ been read or written - as on a real CPC. In practice:
 - Write protection and an empty drive reach the CPC as they would from a real
   drive, and AMSDOS shows its own messages.
 
-The model is the z486 core's. The uPD765's command logic is the MiSTer one,
-with the changes listed in `doc/m2m/exceptions.md`. The data separator and
-the MFM writer are new (`fdc_phys`, `fdd_mfm_rx`, `fdd_mfm_tx`), with GHDL and
-xsim testbenches in `CORE/sim/`. One of them runs the real `u765.sv` against
+The model is the z486 core's (z486 for MEGA65, by TiwazM), and so is part of
+the code: the MFM data separator (`fdd_mfm_rx`, unchanged, with the digital
+PLL from sy2002's AExp) and the MFM writer (`fdd_mfm_tx`, plus the
+deleted-data mark). `fdc_phys` is based on z486's `fdd_phys`, adapted to the
+uPD765. The uPD765's command logic is the MiSTer one, with the changes listed
+in `doc/m2m/exceptions.md`. GHDL and xsim testbenches are in `CORE/sim/`. One
+of them runs the real `u765.sv` against
 a model of the drive, driven by a Z80 that sends commands the way AMSDOS does.
 
 ### Menu
@@ -69,6 +72,14 @@ longer exists.
   steps, recalibrated and searched two more revolutions, so the test read
   150 rpm. It now recalibrates only when the IDs match neither the requested
   cylinder nor the one the head should be on.
+- **`HDMI: Zoom-in` shows the whole CPC screen.** The framework's crop had the
+  C64's measurements hard-coded, so on the CPC Zoom-in showed only the top-left
+  quarter of the screen, stretched (since 1.0). It now keeps the full width and
+  the 200 lines of the paper with 4 lines of border above and below: 1.75:1, so
+  in 720p it fills a 16:9 screen stretched by less than 2%. It only applies in
+  720p; in the 576p modes the cropped picture would come out too tall. A program
+  that moves the screen outside the standard paper area loses what falls
+  outside those lines while Zoom-in is on.
 - The settings file has a new size because the menu changed: **use the
   `m2mcfg` that comes with this release.** With an old one the core starts
   with default settings and does not save them.

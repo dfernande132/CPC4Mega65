@@ -705,7 +705,12 @@ begin
    qnice_scandoubler_o        <= '1';
    qnice_audio_mute_o         <= '0';                                         -- audio is not muted
    qnice_audio_filter_o       <= qnice_osm_control_i(C_MENU_IMPROVE_AUDIO);   -- 0 = raw audio, 1 = use filters from globals.vhd
-   qnice_zoom_crop_o          <= qnice_osm_control_i(C_MENU_HDMI_ZOOM);       -- 0 = no zoom/crop
+   -- CPC4MEGA65 (v1.2, M5105): Zoom-in solo en 720p. El recorte (M2M/vhdl/av_pipeline/crop.vhd)
+   -- deja 768x208, que es 1,75:1 y llena bien una salida 16:9. En los modos 576p la salida es
+   -- 4:3 y esos 768x208 saldrian estirados un 31% en vertical, asi que ahi no se aplica.
+   qnice_zoom_crop_o          <= qnice_osm_control_i(C_MENU_HDMI_ZOOM)         -- 0 = no zoom/crop
+                                 and not qnice_osm_control_i(C_MENU_HDMI_4_3_50)
+                                 and not qnice_osm_control_i(C_MENU_HDMI_5_4_50);
    
    -- These two signals are often used as a pair (i.e. both '1'), particularly when
    -- you want to run old analog cathode ray tube monitors or TVs (via SCART)
