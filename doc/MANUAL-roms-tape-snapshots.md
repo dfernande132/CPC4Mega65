@@ -1,0 +1,94 @@
+ROMs, tapes and snapshots
+=========================
+
+Version 1.4 adds three ways of getting software into the CPC besides disks:
+expansion ROMs, cassette tapes (`.CDT`) and snapshots (`.SNA`). All three are
+loaded from the Options menu. This page explains what each one does and what to
+expect.
+
+> **Status:** written before the first hardware test of 1.4. If something here
+> does not match what the core does, the core is right and this page is wrong:
+> please report it.
+
+Tape
+----
+
+`Tape:` in the main menu loads a `.CDT` file (a `.TZX` works too: it is the same
+format) into the MEGA65's HyperRAM. Up to 4 MB, which is far more than any CPC
+tape.
+
+Loading the file does not start it. On the 6128 the cassette is not the default
+device, so tell the CPC to use it first:
+
+```
+|TAPE
+RUN"
+```
+
+(`|` is SHIFT + @ on the MEGA65 keyboard.) The CPC switches the cassette motor
+on, the tape plays, and the CPC loads it exactly as from a real recorder, at
+real speed. Stop it with ESC, as usual.
+
+- **Rewind**: the tape goes back to the start whenever the CPC is reset, and
+  when a new tape is loaded. There is no other rewind or fast-forward.
+- **Tape sound** (main menu, on by default): you hear the tape while it loads,
+  like on a real CPC. Untick it for silence.
+- The CPC itself switches the motor on and off, so the tape only moves while
+  the CPC is loading, as with a real recorder. "Stop the tape" markers inside
+  the file are ignored, as in the MiSTer core.
+- Files that are not tapes are refused with "Not a CDT/TZX tape".
+
+Snapshots
+---------
+
+`Snapshot:` loads a `.SNA` file: a frozen copy of a CPC's memory and chips.
+The core resets, puts the snapshot in place and continues from the exact point
+where it was taken. Nothing has to be typed.
+
+- Versions 1, 2 and 3 of the format are understood, including the compressed
+  memory blocks of version 3.
+- 64 KB and 128 KB snapshots both work. A 464 or 664 snapshot runs on the 6128
+  core; the ROMs in place are the 6128 ones, which matters only to the rare
+  program that calls the firmware in a non-standard way.
+- Files that are not snapshots are refused with "Not a CPC snapshot", and the
+  CPC simply restarts.
+
+ROMs
+----
+
+The `ROMs` submenu has one line for the lower ROM (`OS`) and one for each of
+the 16 upper ROM banks (`ROM 0` to `ROM 15`). Pick a line and a `.ROM` or `.BIN`
+file of up to 16 KB; files with a 128-byte AMSDOS header are recognised and the
+header is skipped. The CPC resets after each load so that it finds the new ROM
+when it starts.
+
+- `ROM 0` is BASIC and `ROM 7` is AMSDOS. Replacing them is allowed (another
+  language, a patched AMSDOS), but a broken file there leaves you without BASIC
+  or without disks until you load a good one or power-cycle.
+- The free banks are 1-6 and 8-15. A ROM loaded there is announced to the CPC,
+  so its RSX commands work and `|HELP` (if the ROM provides it) lists it.
+- Files bigger than 16 KB (plus header) are refused with "ROM larger than 16 KB".
+
+### Loading ROMs at every power-on
+
+Menu loads last until the MEGA65 is switched off. To have a ROM loaded every
+time, copy it to `/cpc4mega65/` on the SD card with the name of its bank:
+
+| Bank | File name |
+|---|---|
+| 1 to 6 | `rom01.rom` ... `rom06.rom` |
+| 8 to 15 | `rom08.rom` ... `rom15.rom` |
+
+These files are optional: a missing one is skipped without a message. The three
+mandatory files (`os6128.rom`, `basic6128.rom`, `amsdos.rom`) are still loaded
+as before.
+
+A ROM loaded at power-on this way still shows `<Load>` in the menu: the menu
+only shows names for files loaded from the menu itself.
+
+Settings file
+-------------
+
+The menu grew from 36 to 61 lines, so a settings file from 1.2 or older is not
+used by 1.4 (the framework only accepts a file of the exact size). The core
+starts with its defaults, and the release includes a new `m2mcfg`.

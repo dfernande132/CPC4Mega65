@@ -36,6 +36,12 @@ the original porting plan and uses an older numbering (tape there is
 
 ### Version 1.4
 
+Implemented, waiting for synthesis and a hardware test (see the 1.4 entry in
+`CHANGELOG.md`). Two details differ from the plan below: ROM files are `.ROM`
+or `.BIN` (with or without an AMSDOS header), and ROMs are remembered between
+power-ons by copying them to `/cpc4mega65/romNN.rom`, not through the settings
+file.
+
 - **Milestone 6 - Several ROMs.** The upper ROM banks the 6128 leaves free
   (1-6 and 8-15) can be loaded from the menu with `.ROM` or `.eXX` files, and
   the MMU's `rom_map` declares each loaded bank, so `|HELP` and the ROMs'

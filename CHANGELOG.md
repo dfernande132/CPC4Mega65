@@ -1,6 +1,58 @@
 CPC4MEGA65 Changelog
 ====================
 
+Version 1.4 (build M7001) - not released yet
+--------------------------------------------
+
+**Expansion ROMs, cassette tapes and snapshots.** Milestones 6 and 7. This
+entry is written before the first synthesis and hardware test; it describes
+what the code does, not what has been verified on a MEGA65.
+
+### ROMs (Milestone 6, issue #1)
+
+- New `ROMs` submenu: the lower ROM (`OS`) and the 16 upper ROM banks can be
+  loaded from the SD card (`.ROM` or `.BIN`, up to 16 KB; a 128-byte AMSDOS
+  header is detected and skipped). The CPC resets after each load.
+- Every loaded bank is declared in the MMU's `rom_map`, so the CPC finds it at
+  boot and its RSX commands work.
+- Optional `/cpc4mega65/rom01.rom` ... `rom15.rom` (not 07) are loaded at every
+  power-on. The three mandatory ROMs are unchanged.
+- The 16 upper banks live in one 256 KB BRAM (64 RAMB36), the OS in its own
+  16 KB. The previous BASIC and AMSDOS BRAMs are gone.
+
+### Tape (Milestone 7)
+
+- `Tape:` loads a `.CDT`/`.TZX` (up to 4 MB) into HyperRAM. MiSTer's
+  `tzxplayer` plays it into the PPI, driven by the CPC's own motor relay.
+  `|TAPE` then `RUN"` loads it.
+- `Tape sound` (on by default) mixes the tape signal into the audio.
+- The tape rewinds on every CPC reset and when a new tape is loaded.
+- First user of the core's HyperRAM port.
+
+### Snapshots (Milestone 7)
+
+- `Snapshot:` loads a `.SNA` (versions 1, 2 and 3, including the RLE-compressed
+  `MEM0`/`MEM1` blocks of version 3) straight into the CPC's RAM and chips,
+  using the motherboard's `sna_*` ports, and continues from it.
+
+### Menu and settings
+
+- Menu: `Tape:` and `Snapshot:` in the main menu, `ROMs` submenu, `Tape
+  sound`. 61 lines: **settings files from earlier versions are ignored**; the
+  release needs a new `m2mcfg`.
+- The file browser only lists the files each line can use: `.DSK` for drives,
+  `.CDT`/`.TZX` for the tape, `.SNA` for snapshots, `.ROM`/`.BIN` for ROMs.
+- Firmware: the menu heap grows from 1280 to 2048 words (19 menu lines now
+  load files, each with its own name buffer); the file browser's heap shrinks
+  by the same amount.
+
+### Unchanged
+
+- The real-time floppy drive of 1.2 is untouched: its reset, its controller and
+  its menu entries work as before (the entries moved down two lines).
+
+See `doc/MANUAL-roms-tape-snapshots.md`.
+
 Version 1.2 (build M5105)
 -------------------------
 

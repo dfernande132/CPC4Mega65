@@ -1,0 +1,136 @@
+-- CPC4MEGA65 v1.4: banco de pruebas de ROMs. Lo lanza run_sim.sh (TBS="tb_cpc_roms").
+-- El bus QNICE se modela como lo usa el Shell de M2M (tb_qbus_pkg.vhd).
+library ieee; use ieee.std_logic_1164.all; use ieee.numeric_std.all;
+use work.qbus_pkg.all;
+entity tb_cpc_roms is end entity;
+architecture sim of tb_cpc_roms is
+   signal qclk, mclk : std_logic := '0';
+   signal qrst : std_logic := '1';
+   signal sel  : std_logic := '0';
+   signal slot : std_logic_vector(4 downto 0) := (others => '0');
+   signal q    : qbus_t := QBUS_IDLE;
+   signal qdo  : std_logic_vector(15 downto 0);
+   signal cpu_addr : std_logic_vector(13 downto 0) := (others => '0');
+   signal bank : std_logic_vector(3 downto 0) := (others => '0');
+   signal lq, uq : std_logic_vector(7 downto 0);
+   signal rmap : std_logic_vector(15 downto 0);
+   signal loading : std_logic;
+   signal done : boolean := false;
+   function pat(i : natural; seed : natural) return std_logic_vector is
+   begin return std_logic_vector(to_unsigned((i * 7 + seed + i / 256) mod 256, 8)); end;
+begin
+   qclk <= not qclk after 10 ns when not done;   -- 50 MHz
+   mclk <= not mclk after 7.8 ns when not done;  -- ~64 MHz
+
+   dut : entity work.cpc_roms port map (
+      qnice_clk_i => qclk, qnice_rst_i => qrst, qnice_sel_i => sel, qnice_slot_i => slot,
+      qnice_addr_i => q.addr, qnice_data_i => q.data, qnice_ce_i => q.ce, qnice_we_i => q.we,
+      qnice_data_o => qdo, clk_main_i => mclk, cpu_addr_i => cpu_addr, rom_bank_i => bank,
+      lower_q_o => lq, upper_q_o => uq, rom_map_o => rmap, loading_o => loading);
+
+   p : process
+      procedure wr(a : std_logic_vector(27 downto 0); d : natural) is
+      begin
+         wait until rising_edge(qclk);
+         q <= (a, std_logic_vector(to_unsigned(d, 16)), '1', '1');
+         wait until rising_edge(qclk);   -- dos ciclos: el Shell puede repetir escrituras
+         wait until rising_edge(qclk);
+         q <= QBUS_IDLE;
+      end procedure;
+      procedure rd(a : std_logic_vector(27 downto 0); v : out natural) is
+      begin
+         wait until rising_edge(qclk);
+         q <= (a, (others => '0'), '1', '0');
+         wait until falling_edge(qclk);
+         wait until falling_edge(qclk);
+         v := to_integer(unsigned(qdo));
+         wait until rising_edge(qclk);
+         q <= QBUS_IDLE;
+      end procedure;
+      type bytes_t is array (natural range <>) of natural;
+      -- Carga como la hace el Shell de M2M (manual: con CSR)
+      procedure load(s : natural; nbytes : natural; hdr : boolean; seed : natural; expect_ok : boolean) is
+         variable sum : natural := 0; variable b : natural; variable v : natural;
+      begin
+         sel <= '1'; slot <= std_logic_vector(to_unsigned(s, 5));
+         wr(qaddr(16#FFFF#, 0), 1);                       -- LDNG
+         for i in 0 to nbytes - 1 loop
+            if hdr and i < 128 then
+               if i <= 66 then b := (i * 13 + 5) mod 256; sum := sum + b;
+               elsif i = 67 then b := sum mod 256;
+               elsif i = 68 then b := sum / 256;
+               else b := 16#AA#; end if;
+            elsif hdr then
+               b := to_integer(unsigned(pat(i - 128, seed)));
+            else
+               b := to_integer(unsigned(pat(i, seed)));
+            end if;
+            wr(baddr(i), b);
+         end loop;
+         wr(qaddr(16#FFFF#, 1), nbytes mod 65536);
+         wr(qaddr(16#FFFF#, 2), nbytes / 65536);
+         wr(qaddr(16#FFFF#, 0), 3);                       -- OK
+         rd(qaddr(16#FFFF#, 16#10#), v);
+         if expect_ok then
+            assert v = 2 report "PARSEST no es READY: " & integer'image(v) severity failure;
+         else
+            assert v = 3 report "PARSEST no es ERROR: " & integer'image(v) severity failure;
+         end if;
+         sel <= '0';
+      end procedure;
+      procedure check_upper(bk : natural; seed : natural) is
+      begin
+         bank <= std_logic_vector(to_unsigned(bk, 4));
+         for i in 0 to 16383 loop
+            wait until rising_edge(mclk);
+            cpu_addr <= std_logic_vector(to_unsigned(i, 14));
+            wait until rising_edge(mclk);
+            wait until rising_edge(mclk);
+            assert uq = pat(i, seed) report "ROM alta " & integer'image(bk) & " mal en " & integer'image(i) severity failure;
+         end loop;
+      end procedure;
+      procedure check_lower(seed : natural) is
+      begin
+         for i in 0 to 16383 loop
+            wait until rising_edge(mclk);
+            cpu_addr <= std_logic_vector(to_unsigned(i, 14));
+            wait until rising_edge(mclk);
+            wait until rising_edge(mclk);
+            assert lq = pat(i, seed) report "OS mal en " & integer'image(i) severity failure;
+         end loop;
+      end procedure;
+   begin
+      wait for 100 ns; qrst <= '0';
+      -- 1) ROM 3 con cabecera AMSDOS (16.512 bytes)
+      load(3, 16512, true, 11, true);
+      wait for 1 us;
+      assert rmap(3) = '1' and rmap(0) = '1' and rmap(5) = '0' report "rom_map mal" severity failure;
+      assert loading = '0' report "loading sigue activo" severity failure;
+      check_upper(3, 11);
+      report "OK: ROM 3 con cabecera AMSDOS";
+      -- 2) OS sin cabecera
+      load(16, 16384, false, 77, true);
+      check_lower(77);
+      report "OK: OS sin cabecera";
+      -- 3) ROM 12 sin cabecera
+      load(12, 16384, false, 3, true);
+      wait for 1 us;
+      assert rmap(12) = '1' report "rom_map(12) mal" severity failure;
+      check_upper(12, 3);
+      check_upper(3, 11);   -- la 3 sigue intacta
+      report "OK: ROM 12";
+      -- 4) Fichero demasiado grande en la ranura 5
+      load(5, 16600, false, 9, false);
+      wait for 1 us;
+      assert rmap(5) = '0' report "una ROM rechazada aparece en el mapa" severity failure;
+      report "OK: rechazo de ROM grande";
+      done <= true; report "TB_ROMS PASADO"; wait;
+   end process;
+   -- loading tiene que verse activo durante la carga
+   mon : process
+   begin
+      wait until loading = '1';
+      report "loading activo visto";
+      wait;
+   end process;
+end architecture;

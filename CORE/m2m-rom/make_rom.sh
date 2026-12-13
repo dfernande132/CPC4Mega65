@@ -42,6 +42,10 @@ fi;
 } > osm_const.asm
 awk '/^constant C_MENU_/ {gsub(/;.*/, "", $0); n=$2; sub(/^C_MENU_/, "", n); v=$NF; printf("CPC_OSM_%-18s .EQU %s\n", n, v)}' ../vhdl/mega65.vhd >> osm_const.asm
 awk '/^   constant C_DEV_CPC_/ {gsub(/;.*/, "", $0); n=$2; sub(/^C_DEV_CPC_/, "", n); v=$NF; gsub(/x"|"/, "", v); printf("CPC_DEV_%-18s .EQU 0x%s\n", n, v)}' ../vhdl/globals.vhd >> osm_const.asm
+# v1.4: menu group IDs (OPTM_G_* with a plain decimal value in config.vhd). FILTER_FILES uses
+# them to tell the tape, snapshot and ROM lines apart. The framework's own OPTM_G_* flags are
+# written as 16#...# and are skipped by the numeric test.
+awk '/^constant OPTM_G_/ {gsub(/;.*/, "", $0); n=$2; sub(/^OPTM_G_/, "", n); v=$NF; if (v ~ /^[0-9]+$/) printf("CPC_GRP_%-18s .EQU %s\n", n, v)}' ../vhdl/config.vhd >> osm_const.asm
 
 ##############################################################################
 # M2M framework: Generate globals.asm

@@ -35,23 +35,31 @@ entity main is
       reset_hard_i            : in  std_logic;
       pause_i                 : in  std_logic;
 
-      -- CPC4MEGA65 M1A: acceso QNICE (carga de ROM por SD) a las dos ROMs de
-      -- arranque, ver core/.research/PORTING-PLAN.md seccion 4.2. Puerto B de
-      -- cada dualport_2clk_ram, en el reloj y flanco de QNICE (S72/S73 de la
-      -- Porting Guide: FALLING_B => true, sin sincronizador propio necesario).
+      -- CPC4MEGA65 M1A: acceso QNICE a las ROMs (carga por SD). Desde la v1.4 (M6) las ROMs son
+      -- 17 dispositivos QNICE (la ROM baja y los 16 bancos de ROM alta) que viven en cpc_roms.vhd;
+      -- mega65.vhd decodifica cual es y pasa aqui el bus de QNICE tal cual. Flanco de QNICE
+      -- (S72/S73 de la Porting Guide: el puerto B de las BRAMs va en flanco de bajada).
       qnice_clk_i             : in  std_logic;
-      qnice_rom_os_we_i       : in  std_logic;
-      qnice_rom_os_addr_i     : in  std_logic_vector(13 downto 0);
-      qnice_rom_os_data_i     : in  std_logic_vector(7 downto 0);
-      qnice_rom_os_data_o     : out std_logic_vector(7 downto 0);
-      qnice_rom_basic_we_i    : in  std_logic;
-      qnice_rom_basic_addr_i  : in  std_logic_vector(13 downto 0);
-      qnice_rom_basic_data_i  : in  std_logic_vector(7 downto 0);
-      qnice_rom_basic_data_o  : out std_logic_vector(7 downto 0);
-      qnice_rom_amsdos_we_i   : in  std_logic;
-      qnice_rom_amsdos_addr_i : in  std_logic_vector(13 downto 0);
-      qnice_rom_amsdos_data_i : in  std_logic_vector(7 downto 0);
-      qnice_rom_amsdos_data_o : out std_logic_vector(7 downto 0);
+      qnice_rst_i             : in  std_logic;
+      qnice_dev_addr_i        : in  std_logic_vector(27 downto 0);
+      qnice_dev_data_i        : in  std_logic_vector(15 downto 0);
+      qnice_dev_ce_i          : in  std_logic;
+      qnice_dev_we_i          : in  std_logic;
+      qnice_rom_sel_i         : in  std_logic;                      -- el dispositivo es una ROM
+      qnice_rom_slot_i        : in  std_logic_vector(4 downto 0);   -- 0..15 = banco alto, 16 = OS
+      qnice_rom_data_o        : out std_logic_vector(15 downto 0);
+
+      -- CPC4MEGA65 (v1.4, M7): instantaneas .SNA, ver cpc_sna.vhd
+      qnice_sna_sel_i         : in  std_logic;
+      qnice_sna_data_o        : out std_logic_vector(15 downto 0);
+      qnice_sna_wait_o        : out std_logic;
+
+      -- CPC4MEGA65 (v1.4, M7): casete. El reproductor (cpc_tape.vhd) vive en mega65.vhd porque
+      -- necesita la HyperRAM; aqui solo entra la senal de la cinta y sale el rele del motor.
+      tape_in_i               : in  std_logic;
+      tape_running_i          : in  std_logic;
+      tape_sound_i            : in  std_logic;   -- opcion del menu: oir la carga
+      tape_motor_o            : out std_logic;
 
       -- CPC4MEGA65 M2: disquetera por imagen (.DSK/EDSK) - u765 + vdrives.
       -- El reparto de dominios NO es simetrico y es la trampa que marca la Porting Guide
@@ -264,7 +272,6 @@ architecture synthesis of main is
 ----------------------------------------------------------------------------------------------
 
 constant C_CPC_RAM_ADDR_WIDTH : natural := 17;   -- 128KB (CPC6128 sin ampliar; M6 lo revisita)
-constant C_CPC_ROM_ADDR_WIDTH : natural := 14;   -- 16KB por imagen (OS, BASIC)
 
 -- Puerto A (CPU/Amstrad_MMU, dentro de Amstrad_motherboard) de la RAM
 signal main_ram_addr_a  : std_logic_vector(C_CPC_RAM_ADDR_WIDTH-1 downto 0);
@@ -276,14 +283,42 @@ signal main_ram_q_a     : std_logic_vector(7 downto 0);
 signal main_ram_addr_b  : std_logic_vector(C_CPC_RAM_ADDR_WIDTH-1 downto 0);
 signal main_ram_q_b     : std_logic_vector(7 downto 0);
 
--- Puerto A (CPU) de cada ROM, seleccionado por cpu_addr(15)/romen mas abajo
-signal main_rom_os_addr_a    : std_logic_vector(C_CPC_ROM_ADDR_WIDTH-1 downto 0);
-signal main_rom_os_q_a       : std_logic_vector(7 downto 0);
-signal main_rom_basic_addr_a : std_logic_vector(C_CPC_ROM_ADDR_WIDTH-1 downto 0);
-signal main_rom_basic_q_a    : std_logic_vector(7 downto 0);
--- CPC4MEGA65 M2: AMSDOS, la ROM que aporta los comandos de disco (banco de ROM alta 7)
-signal main_rom_amsdos_addr_a : std_logic_vector(C_CPC_ROM_ADDR_WIDTH-1 downto 0);
-signal main_rom_amsdos_q_a    : std_logic_vector(7 downto 0);
+-- CPC4MEGA65 (v1.4, M6): salida de las dos ROMs hacia la CPU (ver cpc_roms.vhd). La ROM alta es
+-- una sola BRAM con los 16 bancos; el banco lo pone la MMU en la direccion, ya no es un mux.
+signal rom_lower_q      : std_logic_vector(7 downto 0);
+signal rom_upper_q      : std_logic_vector(7 downto 0);
+signal rom_map_16       : std_logic_vector(15 downto 0);
+signal rom_loading      : std_logic;   -- carga de una ROM desde el menu: CPC en reset
+
+-- CPC4MEGA65 (v1.4, M7): instantaneas (ver cpc_sna.vhd)
+signal sna_hold         : std_logic;
+signal sna_ram_addr     : std_logic_vector(16 downto 0);
+signal sna_ram_data     : std_logic_vector(7 downto 0);
+signal sna_ram_we       : std_logic;
+signal sna_load         : std_logic;
+signal sna_cpu_dir      : std_logic_vector(211 downto 0);
+signal sna_crtc_addr    : std_logic_vector(4 downto 0);
+signal sna_crtc_regs    : std_logic_vector(143 downto 0);
+signal sna_ga_inksel    : std_logic_vector(4 downto 0);
+signal sna_ga_palette   : std_logic_vector(135 downto 0);
+signal sna_ga_config    : std_logic_vector(7 downto 0);
+signal sna_ram_config   : std_logic_vector(7 downto 0);
+signal sna_rom_select   : std_logic_vector(7 downto 0);
+signal sna_ppi_a        : std_logic_vector(7 downto 0);
+signal sna_ppi_b        : std_logic_vector(7 downto 0);
+signal sna_ppi_c        : std_logic_vector(7 downto 0);
+signal sna_ppi_control  : std_logic_vector(7 downto 0);
+signal sna_psg_addr     : std_logic_vector(3 downto 0);
+signal sna_psg_regs     : std_logic_vector(127 downto 0);
+
+-- Reset de la placa del CPC: el de M2M mas los de las cargas de ROM y de instantanea. El u765 y
+-- la disquetera fisica NO lo reciben: siguen con el de M2M, como hasta la v1.2.
+signal mb_reset         : std_logic;
+
+-- CPC4MEGA65 (v1.4, M7): sonido de la cinta. Amstrad.sv:1206 suma la senal de la cinta al audio
+-- de 8 bits con peso 8 (un 3 %); aqui lo mismo en 16 bits.
+constant C_TAPE_SND_AMP : natural := 2048;
+signal tape_snd_audio   : signed(15 downto 0);
 
 ----------------------------------------------------------------------------------------------
 -- CPC4MEGA65 M1B: Amstrad_motherboard (CPU+GA+CRTC+PSG+PPI+MMU reales) y su interfaz externa
@@ -479,7 +514,8 @@ signal led_act            : std_logic;
 -- CPC4MEGA65 M2: en M1 este mapa era decorativo (solo existia el banco 0 y nada leia ROMbank).
 -- Ahora es funcional: el bit 7 declara AMSDOS, que es donde el CPC6128 real la tiene y donde
 -- el core original la carga (Amstrad.sv:343, "2,6: boot_a[22:14] <= 9'h107").
-signal mb_rom_map : std_logic_vector(255 downto 0) := (0 => '1', 7 => '1', others => '0');
+-- CPC4MEGA65 (v1.4, M6): ya no es fijo; lo da cpc_roms.vhd segun las ranuras que tienen ROM.
+signal mb_rom_map : std_logic_vector(255 downto 0);
 
 ----------------------------------------------------------------------------------------------
 -- Ensamblador de video: 2 lecturas de 8 bits del puerto B de la RAM -> 1 palabra de 16 bits
@@ -521,70 +557,68 @@ begin
          q_b       => main_ram_q_b
       ); -- i_cpc_ram
 
-   i_cpc_rom_os : entity work.dualport_2clk_ram
-      generic map (
-         ADDR_WIDTH => C_CPC_ROM_ADDR_WIDTH,
-         DATA_WIDTH => 8,
-         FALLING_A  => false,   -- CPU: flanco de subida, clk_main_i
-         FALLING_B  => true     -- QNICE: flanco de bajada (contrato S73 de la Porting Guide)
-      )
+   -- CPC4MEGA65 (v1.4, M6): las ROMs (baja + 16 bancos altos) y su carga desde QNICE.
+   -- Sustituye a las tres BRAMs de OS, BASIC y AMSDOS que habia aqui desde M1/M2.
+   i_cpc_roms : entity work.cpc_roms
       port map (
-         clock_a   => clk_main_i,
-         address_a => main_rom_os_addr_a,
-         data_a    => (others => '0'),   -- el Z80 nunca escribe en ROM
-         wren_a    => '0',
-         q_a       => main_rom_os_q_a,
+         qnice_clk_i  => qnice_clk_i,
+         qnice_rst_i  => qnice_rst_i,
+         qnice_sel_i  => qnice_rom_sel_i,
+         qnice_slot_i => qnice_rom_slot_i,
+         qnice_addr_i => qnice_dev_addr_i,
+         qnice_data_i => qnice_dev_data_i,
+         qnice_ce_i   => qnice_dev_ce_i,
+         qnice_we_i   => qnice_dev_we_i,
+         qnice_data_o => qnice_rom_data_o,
 
-         clock_b   => qnice_clk_i,
-         address_b => qnice_rom_os_addr_i,
-         data_b    => qnice_rom_os_data_i,
-         wren_b    => qnice_rom_os_we_i,
-         q_b       => qnice_rom_os_data_o
-      ); -- i_cpc_rom_os
+         clk_main_i   => clk_main_i,
+         cpu_addr_i   => mb_cpu_addr(13 downto 0),
+         rom_bank_i   => mb_rom_bank(3 downto 0),
+         lower_q_o    => rom_lower_q,
+         upper_q_o    => rom_upper_q,
+         rom_map_o    => rom_map_16,
+         loading_o    => rom_loading
+      ); -- i_cpc_roms
 
-   i_cpc_rom_basic : entity work.dualport_2clk_ram
-      generic map (
-         ADDR_WIDTH => C_CPC_ROM_ADDR_WIDTH,
-         DATA_WIDTH => 8,
-         FALLING_A  => false,
-         FALLING_B  => true
-      )
+   -- rom_map: solo los bancos 0-15 pueden existir. Un banco por encima de 15 la MMU lo convierte
+   -- en el 0, igual que un banco vacio (Amstrad_MMU.v:71).
+   mb_rom_map <= (255 downto 16 => '0') & rom_map_16;
+
+   -- CPC4MEGA65 (v1.4, M7): instantaneas .SNA
+   i_cpc_sna : entity work.cpc_sna
       port map (
-         clock_a   => clk_main_i,
-         address_a => main_rom_basic_addr_a,
-         data_a    => (others => '0'),
-         wren_a    => '0',
-         q_a       => main_rom_basic_q_a,
+         qnice_clk_i       => qnice_clk_i,
+         qnice_rst_i       => qnice_rst_i,
+         qnice_sel_i       => qnice_sna_sel_i,
+         qnice_addr_i      => qnice_dev_addr_i,
+         qnice_data_i      => qnice_dev_data_i,
+         qnice_ce_i        => qnice_dev_ce_i,
+         qnice_we_i        => qnice_dev_we_i,
+         qnice_data_o      => qnice_sna_data_o,
+         qnice_wait_o      => qnice_sna_wait_o,
 
-         clock_b   => qnice_clk_i,
-         address_b => qnice_rom_basic_addr_i,
-         data_b    => qnice_rom_basic_data_i,
-         wren_b    => qnice_rom_basic_we_i,
-         q_b       => qnice_rom_basic_data_o
-      ); -- i_cpc_rom_basic
+         clk_main_i        => clk_main_i,
+         hold_o            => sna_hold,
+         ram_addr_o        => sna_ram_addr,
+         ram_data_o        => sna_ram_data,
+         ram_we_o          => sna_ram_we,
 
-   -- CPC4MEGA65 M2: AMSDOS. Misma forma que las otras dos ROMs; lo que cambia es el mux de
-   -- lectura de mas abajo, que ahora tiene que mirar el banco de ROM alta seleccionado.
-   i_cpc_rom_amsdos : entity work.dualport_2clk_ram
-      generic map (
-         ADDR_WIDTH => C_CPC_ROM_ADDR_WIDTH,
-         DATA_WIDTH => 8,
-         FALLING_A  => false,
-         FALLING_B  => true
-      )
-      port map (
-         clock_a   => clk_main_i,
-         address_a => main_rom_amsdos_addr_a,
-         data_a    => (others => '0'),
-         wren_a    => '0',
-         q_a       => main_rom_amsdos_q_a,
-
-         clock_b   => qnice_clk_i,
-         address_b => qnice_rom_amsdos_addr_i,
-         data_b    => qnice_rom_amsdos_data_i,
-         wren_b    => qnice_rom_amsdos_we_i,
-         q_b       => qnice_rom_amsdos_data_o
-      ); -- i_cpc_rom_amsdos
+         sna_load_o        => sna_load,
+         sna_cpu_dir_o     => sna_cpu_dir,
+         sna_crtc_addr_o   => sna_crtc_addr,
+         sna_crtc_regs_o   => sna_crtc_regs,
+         sna_ga_inksel_o   => sna_ga_inksel,
+         sna_ga_palette_o  => sna_ga_palette,
+         sna_ga_config_o   => sna_ga_config,
+         sna_ram_config_o  => sna_ram_config,
+         sna_rom_select_o  => sna_rom_select,
+         sna_ppi_a_o       => sna_ppi_a,
+         sna_ppi_b_o       => sna_ppi_b,
+         sna_ppi_c_o       => sna_ppi_c,
+         sna_ppi_control_o => sna_ppi_control,
+         sna_psg_addr_o    => sna_psg_addr,
+         sna_psg_regs_o    => sna_psg_regs
+      ); -- i_cpc_sna
 
    ----------------------------------------------------------------------------------------------
    -- CPC4MEGA65 M1B: cen_16 (16MHz desde los 64MHz de clk_main_i, ver Amstrad.sv:119-129)
@@ -651,14 +685,14 @@ begin
    -- mb_cpu_addr(13 downto 0) (ver justo debajo), no desde mb_mem_addr.
    ----------------------------------------------------------------------------------------------
 
-   main_ram_addr_a <= '0' & mb_mem_addr(15 downto 0) when mb_mem_addr(20 downto 16) = "00010"
-                 else '1' & mb_mem_addr(15 downto 0);
-   main_ram_data_a <= mb_cpu_dout;
-   main_ram_wren_a <= mb_mem_wr and not mb_romen;
-
-   main_rom_os_addr_a     <= mb_cpu_addr(13 downto 0);
-   main_rom_basic_addr_a  <= mb_cpu_addr(13 downto 0);
-   main_rom_amsdos_addr_a <= mb_cpu_addr(13 downto 0);
+   -- CPC4MEGA65 (v1.4, M7): mientras se carga una instantanea el CPC esta en reset y el puerto A
+   -- de la RAM es del cargador (cpc_sna.vhd); la direccion de la instantanea ya viene en el
+   -- formato de dos bloques de esta RAM (0-64 KB base, 64-128 KB ampliacion).
+   main_ram_addr_a <= sna_ram_addr when sna_ram_we = '1' else
+                      '0' & mb_mem_addr(15 downto 0) when mb_mem_addr(20 downto 16) = "00010" else
+                      '1' & mb_mem_addr(15 downto 0);
+   main_ram_data_a <= sna_ram_data when sna_ram_we = '1' else mb_cpu_dout;
+   main_ram_wren_a <= sna_ram_we or (mb_mem_wr and not mb_romen);
 
    -- CPC4MEGA65 M2: banco de ROM alta seleccionado. NO hace falta tocar Amstrad_MMU.v ni sacar
    -- un puerto nuevo: la MMU ya publica el banco dentro de la direccion que saca por mem_addr.
@@ -676,11 +710,11 @@ begin
    -- colector abierto - Amstrad.sv:955 - donde cada periferico no seleccionado devuelve FF.)
    -- Se prefiere anadir la rama del FDC arriba antes que meter mb_mem_rd en las ramas de ROM:
    -- eso ultimo tocaria el camino de arranque ya validado en hardware en M1.
+   -- CPC4MEGA65 (v1.4, M6): la ROM alta ya no se elige aqui por banco (antes: AMSDOS si el banco
+   -- era el 7, BASIC si no). El banco forma parte de la direccion de su BRAM (cpc_roms.vhd).
    mb_cpu_din <= u765_dout           when (u765_sel = '1' and io_rd = '1') else
-                 main_rom_os_q_a     when (mb_romen = '1' and mb_cpu_addr(15) = '0') else
-                 main_rom_amsdos_q_a when (mb_romen = '1' and mb_cpu_addr(15) = '1'
-                                           and mb_rom_bank = x"07") else
-                 main_rom_basic_q_a  when (mb_romen = '1' and mb_cpu_addr(15) = '1') else
+                 rom_lower_q         when (mb_romen = '1' and mb_cpu_addr(15) = '0') else
+                 rom_upper_q         when (mb_romen = '1' and mb_cpu_addr(15) = '1') else
                  main_ram_q_a        when mb_mem_rd = '1' else
                  x"FF";
 
@@ -791,7 +825,9 @@ begin
    -- core de MiSTer ni M2M.
    ----------------------------------------------------------------------------------------------
 
-   core_in_reset <= reset_soft_i or reset_hard_i;
+   -- v1.4: tambien durante la carga de una ROM o de una instantanea (mismo motivo: CRTC parado)
+   core_in_reset <= mb_reset;
+   mb_reset      <= reset_soft_i or reset_hard_i or rom_loading or sna_hold;
 
    p_reset_video : process (clk_main_i)
    begin
@@ -852,8 +888,12 @@ begin
    -- ya hace su propio ruido al acceder al disco, y el motor sigue girando varios segundos
    -- despues del acceso (timeout de AMSDOS), asi que el zumbido se alargaba mucho mas que la
    -- lectura real y molestaba. El generador de tono se deja en el fichero pero sin mezclar.
-   audio_mix_l <= resize(mb_audio_l_s, 17) + resize(fdc_snd_audio, 17);
-   audio_mix_r <= resize(mb_audio_r_s, 17) + resize(fdc_snd_audio, 17);
+   -- CPC4MEGA65 (v1.4, M7): mas la senal de la cinta mientras gira, si el menu lo pide
+   tape_snd_audio <= to_signed(C_TAPE_SND_AMP, 16) when (tape_sound_i = '1' and tape_running_i = '1' and tape_in_i = '1')
+                     else to_signed(0, 16);
+
+   audio_mix_l <= resize(mb_audio_l_s, 17) + resize(fdc_snd_audio, 17) + resize(tape_snd_audio, 17);
+   audio_mix_r <= resize(mb_audio_r_s, 17) + resize(fdc_snd_audio, 17) + resize(tape_snd_audio, 17);
 
    audio_left_o  <= to_signed(16#7FFF#, 16)  when audio_mix_l > to_signed(16#7FFF#, 17) else
                     to_signed(-16#8000#, 16) when audio_mix_l < to_signed(-16#8000#, 17) else
@@ -878,14 +918,14 @@ begin
    --   sync_filter = '1'      (fijo en el core original, Amstrad.sv:979)
    --   no_wait     = '0'      (timing de contencion autentico, "CPU timings: Original")
    --   ram64k      = '0'      (modelo CPC6128, Amstrad.sv:1022 - ram64k = model != 0)
-   --   sna_*       = inactivos (snapshot .SNA es Milestone 7)
-   --   tape_in     = '0', tape_out/tape_motor sin conectar (cinta es Milestone 7)
+   --   sna_*       = desde la v1.4 los da cpc_sna.vhd (instantaneas .SNA, Milestone 7)
+   --   tape_in/tape_motor = desde la v1.4, el casete de cpc_tape.vhd; tape_out sin conectar
    --   irq/nmi     = '0'      (ambos vienen de PlayCity en el core original - backlog)
    ----------------------------------------------------------------------------------------------
 
    i_amstrad_motherboard : entity work.Amstrad_motherboard
       port map (
-         reset            => reset_soft_i or reset_hard_i,
+         reset            => mb_reset,
          clk              => clk_main_i,
          ce_16            => cen_16,
 
@@ -899,25 +939,25 @@ begin
          sync_filter      => '1',
          no_wait          => '0',
 
-         sna_load         => '0',
-         sna_cpu_dir      => (others => '0'),
-         sna_crtc_addr    => (others => '0'),
-         sna_crtc_regs    => (others => '0'),
-         sna_ga_inksel    => (others => '0'),
-         sna_ga_palette   => (others => '0'),
-         sna_ga_config    => (others => '0'),
-         sna_ram_config   => (others => '0'),
-         sna_rom_select   => (others => '0'),
-         sna_ppi_a        => (others => '0'),
-         sna_ppi_b        => (others => '0'),
-         sna_ppi_c        => (others => '0'),
-         sna_ppi_control  => (others => '0'),
-         sna_psg_addr     => (others => '0'),
-         sna_psg_regs     => (others => '0'),
+         sna_load         => sna_load,          -- v1.4 (M7), ver cpc_sna.vhd
+         sna_cpu_dir      => sna_cpu_dir,
+         sna_crtc_addr    => sna_crtc_addr,
+         sna_crtc_regs    => sna_crtc_regs,
+         sna_ga_inksel    => sna_ga_inksel,
+         sna_ga_palette   => sna_ga_palette,
+         sna_ga_config    => sna_ga_config,
+         sna_ram_config   => sna_ram_config,
+         sna_rom_select   => sna_rom_select,
+         sna_ppi_a        => sna_ppi_a,
+         sna_ppi_b        => sna_ppi_b,
+         sna_ppi_c        => sna_ppi_c,
+         sna_ppi_control  => sna_ppi_control,
+         sna_psg_addr     => sna_psg_addr,
+         sna_psg_regs     => sna_psg_regs,
 
-         tape_in          => '0',
-         tape_out         => open,
-         tape_motor       => open,
+         tape_in          => tape_in_i,         -- v1.4 (M7), ver cpc_tape.vhd
+         tape_out         => open,              -- grabar en cinta: no
+         tape_motor       => tape_motor_o,
 
          audio_l          => mb_audio_l,
          audio_r          => mb_audio_r,

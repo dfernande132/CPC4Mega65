@@ -105,6 +105,10 @@ constant VRAM_ADDR_WIDTH      : natural := f_log2(CHAR_MEM_SIZE);
 
 constant C_HMAP_M2M           : std_logic_vector(15 downto 0) := x"0000";     -- Reserved for the M2M framework
 constant C_HMAP_DEMO          : std_logic_vector(15 downto 0) := x"0200";     -- Start address reserved for core
+-- CPC4MEGA65 (v1.4, M7): la cinta (.CDT) ocupa la zona del core entera: de 4 MB a 8 MB. Lo de
+-- abajo es del framework (el escalador de HDMI). cpc_tape.vhd la direcciona por palabras de 16
+-- bits: 0x0200 ventanas de 4 kW = palabra 0x200000.
+constant C_HMAP_TAPE          : std_logic_vector(15 downto 0) := x"0200";
 
 ----------------------------------------------------------------------------------------------------------
 -- CPC4MEGA65: device IDs de QNICE especificos del core
@@ -117,12 +121,33 @@ constant C_HMAP_DEMO          : std_logic_vector(15 downto 0) := x"0200";     --
 ----------------------------------------------------------------------------------------------------------
 
 constant C_DEV_CPC_ROM_OS        : std_logic_vector(15 downto 0) := x"0100";  -- ROM baja (firmware/OS), 16KB
-constant C_DEV_CPC_ROM_BASIC     : std_logic_vector(15 downto 0) := x"0101";  -- ROM alta banco 0 (BASIC), 16KB
-constant C_DEV_CPC_ROM_AMSDOS    : std_logic_vector(15 downto 0) := x"0105";  -- ROM alta banco 7 (AMSDOS), 16KB
 constant C_DEV_CPC_VDRIVES       : std_logic_vector(15 downto 0) := x"0102";  -- vdrives.vhd (gestion de unidades)
 constant C_DEV_CPC_MOUNT_A       : std_logic_vector(15 downto 0) := x"0103";  -- buffer de imagen de la unidad A:
 constant C_DEV_CPC_MOUNT_B       : std_logic_vector(15 downto 0) := x"0104";  -- buffer de imagen de la unidad B:
    constant C_DEV_CPC_STATUS     : std_logic_vector(15 downto 0) := x"0106";  -- M4045: estado del core para el firmware
+-- CPC4MEGA65 (v1.4): instantaneas y cinta (Milestone 7), ver cpc_sna.vhd y cpc_tape.vhd
+constant C_DEV_CPC_SNA           : std_logic_vector(15 downto 0) := x"0107";  -- .SNA, directo a la RAM del CPC
+constant C_DEV_CPC_TAPE          : std_logic_vector(15 downto 0) := x"0108";  -- .CDT, a la HyperRAM
+-- CPC4MEGA65 (v1.4, M6): los 16 bancos de ROM alta, uno por dispositivo, 0x0110 + banco. Los
+-- dispositivos 0x0101 (BASIC) y 0x0105 (AMSDOS) de la v1.2 son ahora los bancos 0 y 7. mega65.vhd
+-- reconoce el rango entero por los 12 bits altos (C_DEV_CPC_ROM_BANK_HI).
+constant C_DEV_CPC_ROM_BANK_HI   : std_logic_vector(11 downto 0) := x"011";
+constant C_DEV_CPC_ROM_B0        : std_logic_vector(15 downto 0) := x"0110";  -- BASIC
+constant C_DEV_CPC_ROM_B1        : std_logic_vector(15 downto 0) := x"0111";
+constant C_DEV_CPC_ROM_B2        : std_logic_vector(15 downto 0) := x"0112";
+constant C_DEV_CPC_ROM_B3        : std_logic_vector(15 downto 0) := x"0113";
+constant C_DEV_CPC_ROM_B4        : std_logic_vector(15 downto 0) := x"0114";
+constant C_DEV_CPC_ROM_B5        : std_logic_vector(15 downto 0) := x"0115";
+constant C_DEV_CPC_ROM_B6        : std_logic_vector(15 downto 0) := x"0116";
+constant C_DEV_CPC_ROM_B7        : std_logic_vector(15 downto 0) := x"0117";  -- AMSDOS
+constant C_DEV_CPC_ROM_B8        : std_logic_vector(15 downto 0) := x"0118";
+constant C_DEV_CPC_ROM_B9        : std_logic_vector(15 downto 0) := x"0119";
+constant C_DEV_CPC_ROM_B10       : std_logic_vector(15 downto 0) := x"011A";
+constant C_DEV_CPC_ROM_B11       : std_logic_vector(15 downto 0) := x"011B";
+constant C_DEV_CPC_ROM_B12       : std_logic_vector(15 downto 0) := x"011C";
+constant C_DEV_CPC_ROM_B13       : std_logic_vector(15 downto 0) := x"011D";
+constant C_DEV_CPC_ROM_B14       : std_logic_vector(15 downto 0) := x"011E";
+constant C_DEV_CPC_ROM_B15       : std_logic_vector(15 downto 0) := x"011F";
 
 ----------------------------------------------------------------------------------------------------------
 -- Virtual Drive Management System
@@ -181,42 +206,143 @@ constant C_CRTROMTYPE_MANDATORY  : std_logic_vector(15 downto 0) := x"0003";
 constant C_CRTROMTYPE_OPTIONAL   : std_logic_vector(15 downto 0) := x"0004";
 
 
--- CPC4MEGA65: sin cargas manuales de ROM/cartucho en M1 (Dandanator es backlog).
-constant C_CRTROMS_MAN_NUM       : natural := 0;
-constant C_CRTROMS_MAN           : crtrom_buf_array := (x"EEEE", x"EEEE", x"EEEE");
+-- CPC4MEGA65 (v1.4): cargas manuales desde el menu (OPTM_G_LOAD_ROM en config.vhd). El ORDEN
+-- importa: la primera linea del menu con OPTM_G_LOAD_ROM es la carga 0, la segunda la 1, etc.
+-- Cinta y instantanea van en el menu principal; la ROM baja y los 16 bancos, en el submenu ROMs.
+-- Todas son dispositivos propios (C_CRTROMTYPE_DEVICE): el tipo HYPERRAM del framework no sirve,
+-- porque el Shell escribe el CSR en la ventana 0xFFFF del dispositivo y para la HyperRAM eso
+-- seria una direccion de memoria mas, sin nadie que conteste. Por eso cpc_tape.vhd hace de
+-- dispositivo y es el quien escribe en la HyperRAM (igual que el C64MEGA65 con los .CRT).
+constant C_CRTROMS_MAN_NUM       : natural := 19;
+constant C_CRTROMS_MAN           : crtrom_buf_array := (
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_TAPE,      --  0 Tape
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_SNA,       --  1 Snapshot
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_OS,    --  2 OS (ROM baja)
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B0,    --  3 ROM 0 (BASIC)
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B1,    --  4
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B2,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B3,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B4,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B5,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B6,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B7,    -- 10 ROM 7 (AMSDOS)
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B8,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B9,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B10,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B11,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B12,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B13,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B14,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B15,   -- 18 ROM 15
+   x"EEEE");
 
 -- CPC4MEGA65 M2: los device IDs (C_DEV_CPC_*) se declaran mas arriba, antes de la seccion de
 -- vdrives, porque C_VD_DEVICE/C_VD_BUFFER los necesitan.
 
 -- ROMs cargadas automaticamente por el Shell antes de arrancar el core.
--- Las tres son C_CRTROMTYPE_MANDATORY: sin firmware el CPC no arranca, igual que kick.rom
--- en el port de Amiga.
+-- OS, BASIC y AMSDOS son C_CRTROMTYPE_MANDATORY: sin firmware el CPC no arranca, igual que
+-- kick.rom en el port de Amiga.
 --
--- CPC4MEGA65 M2: se anade AMSDOS. No es opcional para este milestone: los comandos de disco
--- del CPC (|A, |B, |CPM, CAT, RUN"...", LOAD/SAVE a disco) NO viven ni en el OS ni en el
--- BASIC - son RSX que aporta la ROM de AMSDOS, que en el CPC6128 real va integrada como
--- ROM ALTA banco 7. Confirmado en el propio core original: Amstrad.sv:341-344 mapea
--- "0,4 -> 9'h000 (OS) / 1,5 -> 9'h100 (BASIC) / 2,6 -> 9'h107 (AMSDOS)", donde el 9'h107 es
--- ram_A[22]=1 (zona de ROM alta) con ROMbank = 7.
+-- CPC4MEGA65 M2: se anade AMSDOS. No es opcional: los comandos de disco del CPC (|A, |B, |CPM,
+-- CAT, RUN"...", LOAD/SAVE a disco) NO viven ni en el OS ni en el BASIC - son RSX que aporta la
+-- ROM de AMSDOS, que en el CPC6128 real va integrada como ROM ALTA banco 7 (Amstrad.sv:341-344:
+-- "2,6 -> 9'h107"). Con MANDATORY el Shell dice claramente que fichero falta.
 --
--- Se declara MANDATORY, no OPTIONAL, a proposito: si faltara el fichero, rom_map[7] seguiria
--- a 1 y el banco 7 devolveria ceros - el escaneo de ROMs del firmware del CPC leeria un byte
--- de tipo de ROM invalido y el fallo seria raro y dificil de diagnosticar. Con MANDATORY el
--- Shell dice claramente que fichero falta.
-constant CPC_ROM_OS              : string := "/cpc4mega65/os6128.rom" & ENDSTR;
-constant CPC_ROM_BASIC           : string := "/cpc4mega65/basic6128.rom" & ENDSTR;
-constant CPC_ROM_AMSDOS          : string := "/cpc4mega65/amsdos.rom" & ENDSTR;
-constant CPC_ROM_BASIC_START     : std_logic_vector(15 downto 0) :=
-   std_logic_vector(to_unsigned(CPC_ROM_OS'length, 16));
-constant CPC_ROM_AMSDOS_START    : std_logic_vector(15 downto 0) :=
-   std_logic_vector(to_unsigned(CPC_ROM_OS'length + CPC_ROM_BASIC'length, 16));
+-- CPC4MEGA65 (v1.4, M6): las ranuras libres se recuerdan entre encendidos con ficheros de nombre
+-- fijo, OPCIONALES: /cpc4mega65/romNN.rom (NN = 01..06, 08..15) va al banco NN si existe, y si
+-- no existe no pasa nada (el Shell lo anota en el log y sigue). El firmware de M2M no recuerda
+-- los ficheros cargados desde el menu, y guardarlo en el fichero de ajustes es justo el
+-- problema de los bits de accion que el ROADMAP quiere evitar. Una ranura solo se declara al
+-- CPC (rom_map) si de verdad se le ha escrito algo: ver cpc_roms.vhd.
+constant CPC_ROM_OS                    : string := "/cpc4mega65/os6128.rom" & ENDSTR;
+constant CPC_ROM_B0                    : string := "/cpc4mega65/basic6128.rom" & ENDSTR;
+constant CPC_ROM_B7                    : string := "/cpc4mega65/amsdos.rom" & ENDSTR;
+constant CPC_ROM_B1                    : string := "/cpc4mega65/rom01.rom" & ENDSTR;
+constant CPC_ROM_B2                    : string := "/cpc4mega65/rom02.rom" & ENDSTR;
+constant CPC_ROM_B3                    : string := "/cpc4mega65/rom03.rom" & ENDSTR;
+constant CPC_ROM_B4                    : string := "/cpc4mega65/rom04.rom" & ENDSTR;
+constant CPC_ROM_B5                    : string := "/cpc4mega65/rom05.rom" & ENDSTR;
+constant CPC_ROM_B6                    : string := "/cpc4mega65/rom06.rom" & ENDSTR;
+constant CPC_ROM_B8                    : string := "/cpc4mega65/rom08.rom" & ENDSTR;
+constant CPC_ROM_B9                    : string := "/cpc4mega65/rom09.rom" & ENDSTR;
+constant CPC_ROM_B10                   : string := "/cpc4mega65/rom10.rom" & ENDSTR;
+constant CPC_ROM_B11                   : string := "/cpc4mega65/rom11.rom" & ENDSTR;
+constant CPC_ROM_B12                   : string := "/cpc4mega65/rom12.rom" & ENDSTR;
+constant CPC_ROM_B13                   : string := "/cpc4mega65/rom13.rom" & ENDSTR;
+constant CPC_ROM_B14                   : string := "/cpc4mega65/rom14.rom" & ENDSTR;
+constant CPC_ROM_B15                   : string := "/cpc4mega65/rom15.rom" & ENDSTR;
 
-constant C_CRTROMS_AUTO_NUM      : natural := 3;
-constant C_CRTROMS_AUTO_NAMES    : string  := CPC_ROM_OS & CPC_ROM_BASIC & CPC_ROM_AMSDOS;
+constant CPC_ROM_OS_START              : std_logic_vector(15 downto 0) := x"0000";
+constant CPC_ROM_B0_START              : std_logic_vector(15 downto 0) :=
+   std_logic_vector(to_unsigned(CPC_ROM_OS'length, 16));
+constant CPC_ROM_B7_START              : std_logic_vector(15 downto 0) :=
+   std_logic_vector(to_unsigned(CPC_ROM_OS'length + CPC_ROM_B0'length, 16));
+constant CPC_ROM_B1_START              : std_logic_vector(15 downto 0) :=
+   std_logic_vector(to_unsigned(CPC_ROM_OS'length + CPC_ROM_B0'length + CPC_ROM_B7'length, 16));
+constant CPC_ROM_B2_START              : std_logic_vector(15 downto 0) :=
+   std_logic_vector(to_unsigned(CPC_ROM_OS'length + CPC_ROM_B0'length + CPC_ROM_B7'length + CPC_ROM_B1'length, 16));
+constant CPC_ROM_B3_START              : std_logic_vector(15 downto 0) :=
+   std_logic_vector(to_unsigned(CPC_ROM_OS'length + CPC_ROM_B0'length + CPC_ROM_B7'length + CPC_ROM_B1'length + CPC_ROM_B2'length, 16));
+constant CPC_ROM_B4_START              : std_logic_vector(15 downto 0) :=
+   std_logic_vector(to_unsigned(CPC_ROM_OS'length + CPC_ROM_B0'length + CPC_ROM_B7'length + CPC_ROM_B1'length + CPC_ROM_B2'length + CPC_ROM_B3'length, 16));
+constant CPC_ROM_B5_START              : std_logic_vector(15 downto 0) :=
+   std_logic_vector(to_unsigned(CPC_ROM_OS'length + CPC_ROM_B0'length + CPC_ROM_B7'length + CPC_ROM_B1'length + CPC_ROM_B2'length + CPC_ROM_B3'length + CPC_ROM_B4'length, 16));
+constant CPC_ROM_B6_START              : std_logic_vector(15 downto 0) :=
+   std_logic_vector(to_unsigned(CPC_ROM_OS'length + CPC_ROM_B0'length + CPC_ROM_B7'length + CPC_ROM_B1'length + CPC_ROM_B2'length + CPC_ROM_B3'length + CPC_ROM_B4'length + CPC_ROM_B5'length, 16));
+constant CPC_ROM_B8_START              : std_logic_vector(15 downto 0) :=
+   std_logic_vector(to_unsigned(CPC_ROM_OS'length + CPC_ROM_B0'length + CPC_ROM_B7'length + CPC_ROM_B1'length + CPC_ROM_B2'length + CPC_ROM_B3'length + CPC_ROM_B4'length + CPC_ROM_B5'length + CPC_ROM_B6'length, 16));
+constant CPC_ROM_B9_START              : std_logic_vector(15 downto 0) :=
+   std_logic_vector(to_unsigned(CPC_ROM_OS'length + CPC_ROM_B0'length + CPC_ROM_B7'length + CPC_ROM_B1'length + CPC_ROM_B2'length + CPC_ROM_B3'length + CPC_ROM_B4'length + CPC_ROM_B5'length + CPC_ROM_B6'length + CPC_ROM_B8'length, 16));
+constant CPC_ROM_B10_START             : std_logic_vector(15 downto 0) :=
+   std_logic_vector(to_unsigned(CPC_ROM_OS'length + CPC_ROM_B0'length + CPC_ROM_B7'length + CPC_ROM_B1'length + CPC_ROM_B2'length + CPC_ROM_B3'length + CPC_ROM_B4'length + CPC_ROM_B5'length + CPC_ROM_B6'length + CPC_ROM_B8'length + CPC_ROM_B9'length, 16));
+constant CPC_ROM_B11_START             : std_logic_vector(15 downto 0) :=
+   std_logic_vector(to_unsigned(CPC_ROM_OS'length + CPC_ROM_B0'length + CPC_ROM_B7'length + CPC_ROM_B1'length + CPC_ROM_B2'length + CPC_ROM_B3'length + CPC_ROM_B4'length + CPC_ROM_B5'length + CPC_ROM_B6'length + CPC_ROM_B8'length + CPC_ROM_B9'length + CPC_ROM_B10'length, 16));
+constant CPC_ROM_B12_START             : std_logic_vector(15 downto 0) :=
+   std_logic_vector(to_unsigned(CPC_ROM_OS'length + CPC_ROM_B0'length + CPC_ROM_B7'length + CPC_ROM_B1'length + CPC_ROM_B2'length + CPC_ROM_B3'length + CPC_ROM_B4'length + CPC_ROM_B5'length + CPC_ROM_B6'length + CPC_ROM_B8'length + CPC_ROM_B9'length + CPC_ROM_B10'length + CPC_ROM_B11'length, 16));
+constant CPC_ROM_B13_START             : std_logic_vector(15 downto 0) :=
+   std_logic_vector(to_unsigned(CPC_ROM_OS'length + CPC_ROM_B0'length + CPC_ROM_B7'length + CPC_ROM_B1'length + CPC_ROM_B2'length + CPC_ROM_B3'length + CPC_ROM_B4'length + CPC_ROM_B5'length + CPC_ROM_B6'length + CPC_ROM_B8'length + CPC_ROM_B9'length + CPC_ROM_B10'length + CPC_ROM_B11'length + CPC_ROM_B12'length, 16));
+constant CPC_ROM_B14_START             : std_logic_vector(15 downto 0) :=
+   std_logic_vector(to_unsigned(CPC_ROM_OS'length + CPC_ROM_B0'length + CPC_ROM_B7'length + CPC_ROM_B1'length + CPC_ROM_B2'length + CPC_ROM_B3'length + CPC_ROM_B4'length + CPC_ROM_B5'length + CPC_ROM_B6'length + CPC_ROM_B8'length + CPC_ROM_B9'length + CPC_ROM_B10'length + CPC_ROM_B11'length + CPC_ROM_B12'length + CPC_ROM_B13'length, 16));
+constant CPC_ROM_B15_START             : std_logic_vector(15 downto 0) :=
+   std_logic_vector(to_unsigned(CPC_ROM_OS'length + CPC_ROM_B0'length + CPC_ROM_B7'length + CPC_ROM_B1'length + CPC_ROM_B2'length + CPC_ROM_B3'length + CPC_ROM_B4'length + CPC_ROM_B5'length + CPC_ROM_B6'length + CPC_ROM_B8'length + CPC_ROM_B9'length + CPC_ROM_B10'length + CPC_ROM_B11'length + CPC_ROM_B12'length + CPC_ROM_B13'length + CPC_ROM_B14'length, 16));
+
+constant C_CRTROMS_AUTO_NUM      : natural := 17;
+constant C_CRTROMS_AUTO_NAMES    : string  :=
+   CPC_ROM_OS &
+   CPC_ROM_B0 &
+   CPC_ROM_B7 &
+   CPC_ROM_B1 &
+   CPC_ROM_B2 &
+   CPC_ROM_B3 &
+   CPC_ROM_B4 &
+   CPC_ROM_B5 &
+   CPC_ROM_B6 &
+   CPC_ROM_B8 &
+   CPC_ROM_B9 &
+   CPC_ROM_B10 &
+   CPC_ROM_B11 &
+   CPC_ROM_B12 &
+   CPC_ROM_B13 &
+   CPC_ROM_B14 &
+   CPC_ROM_B15;
 constant C_CRTROMS_AUTO          : crtrom_buf_array := (
-   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_OS,     C_CRTROMTYPE_MANDATORY, x"0000",
-   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_BASIC,  C_CRTROMTYPE_MANDATORY, CPC_ROM_BASIC_START,
-   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_AMSDOS, C_CRTROMTYPE_MANDATORY, CPC_ROM_AMSDOS_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_OS,   C_CRTROMTYPE_MANDATORY, CPC_ROM_OS_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B0,   C_CRTROMTYPE_MANDATORY, CPC_ROM_B0_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B7,   C_CRTROMTYPE_MANDATORY, CPC_ROM_B7_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B1,   C_CRTROMTYPE_OPTIONAL,  CPC_ROM_B1_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B2,   C_CRTROMTYPE_OPTIONAL,  CPC_ROM_B2_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B3,   C_CRTROMTYPE_OPTIONAL,  CPC_ROM_B3_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B4,   C_CRTROMTYPE_OPTIONAL,  CPC_ROM_B4_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B5,   C_CRTROMTYPE_OPTIONAL,  CPC_ROM_B5_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B6,   C_CRTROMTYPE_OPTIONAL,  CPC_ROM_B6_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B8,   C_CRTROMTYPE_OPTIONAL,  CPC_ROM_B8_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B9,   C_CRTROMTYPE_OPTIONAL,  CPC_ROM_B9_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B10,  C_CRTROMTYPE_OPTIONAL,  CPC_ROM_B10_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B11,  C_CRTROMTYPE_OPTIONAL,  CPC_ROM_B11_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B12,  C_CRTROMTYPE_OPTIONAL,  CPC_ROM_B12_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B13,  C_CRTROMTYPE_OPTIONAL,  CPC_ROM_B13_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B14,  C_CRTROMTYPE_OPTIONAL,  CPC_ROM_B14_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B15,  C_CRTROMTYPE_OPTIONAL,  CPC_ROM_B15_START,
    x"EEEE");
 
 ----------------------------------------------------------------------------------------------------------

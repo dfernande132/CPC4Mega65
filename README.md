@@ -45,7 +45,7 @@ booting off a real disk - `61K TPA, 2 disc drives`.
 Documentation
 -------------
 
-Two guides come with the core. They live in `doc/` here, and are attached to
+Three guides come with the core. They live in `doc/` here, and are attached to
 the release as well so you can keep them next to the core on the SD card:
 
 - **[`doc/GETTING-STARTED.md`](doc/GETTING-STARTED.md)** - read this one first
@@ -59,6 +59,8 @@ the release as well so you can keep them next to the core on the SD card:
 - **[`doc/MANUAL-floppy.md`](doc/MANUAL-floppy.md)** - the manual for the real
   floppy drive: which disks it will accept (720K DD), how to switch it on, what
   the two menu actions do, and what the drive LED is telling you.
+- **[`doc/MANUAL-roms-tape-snapshots.md`](doc/MANUAL-roms-tape-snapshots.md)** -
+  expansion ROMs, `.CDT` tapes and `.SNA` snapshots (version 1.4).
 
 Feature overview
 ----------------
@@ -71,6 +73,12 @@ Feature overview
   `amsdos.rom` - and does not boot without them. They are Amstrad firmware and
   are not mine to distribute. If one is missing, the core names the file it
   could not find rather than failing silently.
+- **Expansion ROMs** (1.4): the OS and all 16 upper ROM banks can be loaded
+  from the menu, and `rom01.rom` ... `rom15.rom` in `/cpc4mega65/` are loaded
+  at power-on if present.
+- **Tapes and snapshots** (1.4): `.CDT` tapes play at real speed through the
+  CPC's own loader (`|TAPE`, `RUN"`), and `.SNA` snapshots start instantly.
+  See [`doc/MANUAL-roms-tape-snapshots.md`](doc/MANUAL-roms-tape-snapshots.md).
 - **Disk drives**: two virtual drives, `Drive A:` and `Drive B:`, each able to
   mount a `.DSK` or `.EDSK` image from the SD card, exactly like any other
   MiSTer2MEGA65 core.
