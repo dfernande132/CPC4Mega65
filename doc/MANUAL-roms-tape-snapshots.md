@@ -6,6 +6,10 @@ expansion ROMs, cassette tapes (`.CDT`) and snapshots (`.SNA`). All three are
 loaded from the Options menu. This page explains what each one does and what to
 expect.
 
+To **remove** a tape, snapshot or ROM, move to its line in the menu and press
+**Space**. The line shows `<Load>` again. Return on a line always opens the file
+browser, so that a new file can replace the old one directly.
+
 > **Status:** written before the first hardware test of 1.4. If something here
 > does not match what the core does, the core is right and this page is wrong:
 > please report it.
@@ -37,6 +41,8 @@ real speed. Stop it with ESC, as usual.
   the CPC is loading, as with a real recorder. "Stop the tape" markers inside
   the file are ignored, as in the MiSTer core.
 - Files that are not tapes are refused with "Not a CDT/TZX tape".
+- **Eject**: Space on the `Tape:` line removes the tape; a CPC that is waiting
+  for it keeps waiting, as with an empty recorder.
 
 Snapshots
 ---------
@@ -57,6 +63,8 @@ where it was taken. Nothing has to be typed.
   either way.
 - Files that are not snapshots are refused with "Not a CPC snapshot", and the
   CPC simply restarts.
+- Space on the `Snapshot:` line only clears the name: the program that is
+  running keeps running. Reset the CPC to leave it.
 
 ROMs
 ----
@@ -73,6 +81,11 @@ when it starts.
 - The free banks are 1-6 and 8-15. A ROM loaded there is announced to the CPC,
   so its RSX commands work and `|HELP` (if the ROM provides it) lists it.
 - Files bigger than 16 KB (plus header) are refused with "ROM larger than 16 KB".
+- **Removing a ROM** (Space on its line) resets the CPC. A free bank becomes
+  empty again; `OS`, `ROM 0` and `ROM 7` go back to the 6128 ROMs loaded at
+  power-on, so the 464 ROMs needed for a 464 snapshot can be swapped out the
+  same way. A failed load in those three lines also leaves the 6128 ROM in
+  place.
 
 ### Loading ROMs at every power-on
 
@@ -89,7 +102,8 @@ mandatory files (`os6128.rom`, `basic6128.rom`, `amsdos.rom`) are still loaded
 as before.
 
 A ROM loaded at power-on this way still shows `<Load>` in the menu: the menu
-only shows names for files loaded from the menu itself.
+only shows names for files loaded from the menu itself, and Space does not
+remove it (rename or delete the file on the SD card instead).
 
 Settings file
 -------------

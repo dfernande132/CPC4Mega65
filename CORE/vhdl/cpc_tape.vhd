@@ -511,7 +511,9 @@ begin
          end if;
 
          m_restart <= '0';
-         if main_rewind_i = '1' or m_status = C_REQ_LDNG then
+         -- Rebobinar con el reset del CPC, mientras se carga una cinta nueva y
+         -- mientras no hay cinta (descargada con Espacio en el menu, o error)
+         if main_rewind_i = '1' or m_status /= C_REQ_OK then
             m_restart   <= '1';
             m_play_addr <= (others => '0');
             if m_state /= M_IDLE then

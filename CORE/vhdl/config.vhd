@@ -95,8 +95,8 @@ constant SCR_WELCOME : string :=
    -- Los .cor publicados son M4059 MAS este cambio de cadena: una linea de texto en la ROM, sin
    -- efecto funcional. Se anota aqui para que la equivalencia quede escrita y no supuesta.
    -- v1.4: primera build de M6 (ROMs) + M7 (cinta y snapshots). Numero de build M7001: la
-   -- release toma el del ultimo milestone que entra.
-   "Status: v1.4 (M7001)\n\n" &
+   -- release toma el del ultimo milestone que entra. M7002: Espacio descarga cinta, SNA y ROMs.
+   "Status: v1.4 (M7002)\n\n" &
 
    "Based on MiSTer-devel/Amstrad_MiSTer\n" &
    "Powered by MiSTer2MEGA65,\n" &

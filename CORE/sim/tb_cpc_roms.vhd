@@ -78,6 +78,23 @@ begin
          end if;
          sel <= '0';
       end procedure;
+      -- Carga automatica del arranque (la ROM por defecto): sin CSR, STATUS sigue en IDLE
+      procedure autoload(s : natural; seed : natural) is
+      begin
+         sel <= '1'; slot <= std_logic_vector(to_unsigned(s, 5));
+         for i in 0 to 16383 loop
+            wr(baddr(i), to_integer(unsigned(pat(i, seed))));
+         end loop;
+         sel <= '0';
+      end procedure;
+      -- Descargar con Espacio en el menu: el firmware escribe IDLE en STATUS
+      procedure unload(s : natural) is
+      begin
+         sel <= '1'; slot <= std_logic_vector(to_unsigned(s, 5));
+         wr(qaddr(16#FFFF#, 0), 0);
+         sel <= '0';
+         wait for 2 us;
+      end procedure;
       procedure check_upper(bk : natural; seed : natural) is
       begin
          bank <= std_logic_vector(to_unsigned(bk, 4));
@@ -101,6 +118,12 @@ begin
       end procedure;
    begin
       wait for 100 ns; qrst <= '0';
+      -- 0) ROMs por defecto del arranque: OS, BASIC (banco 0) y AMSDOS (banco 7)
+      autoload(16, 50); autoload(0, 51); autoload(7, 52);
+      wait for 1 us;
+      assert rmap(7) = '1' and rmap(0) = '1' report "rom_map por defecto mal" severity failure;
+      check_lower(50); check_upper(0, 51); check_upper(7, 52);
+      report "OK: ROMs por defecto";
       -- 1) ROM 3 con cabecera AMSDOS (16.512 bytes)
       load(3, 16512, true, 11, true);
       wait for 1 us;
@@ -124,6 +147,27 @@ begin
       wait for 1 us;
       assert rmap(5) = '0' report "una ROM rechazada aparece en el mapa" severity failure;
       report "OK: rechazo de ROM grande";
+      -- 5) Descargar: la ROM 3 desaparece del mapa; el OS vuelve al de serie
+      unload(3);
+      assert rmap(3) = '0' and rmap(12) = '1' report "rom_map tras descargar la 3 mal" severity failure;
+      unload(16);
+      check_lower(50);
+      report "OK: descargar ROM 3 y OS";
+      -- 6) Sustituir BASIC y AMSDOS y descargarlas: vuelven las de serie
+      load(0, 16384, false, 61, true);
+      load(7, 16384, false, 62, true);
+      check_upper(0, 61); check_upper(7, 62); check_upper(12, 3);
+      unload(0); unload(7);
+      wait for 1 us;
+      assert rmap(7) = '1' and rmap(0) = '1' report "rom_map tras descargar 0/7 mal" severity failure;
+      check_upper(0, 51); check_upper(7, 52); check_upper(12, 3);
+      report "OK: descargar BASIC y AMSDOS restaura las de serie";
+      -- 7) Un error de carga en la ranura 7 deja la AMSDOS de serie
+      load(7, 16600, false, 63, false);
+      wait for 1 us;
+      assert rmap(7) = '1' report "rom_map(7) tras error mal" severity failure;
+      check_upper(7, 52);
+      report "OK: error en la 7 deja la de serie";
       done <= true; report "TB_ROMS PASADO"; wait;
    end process;
    -- loading tiene que verse activo durante la carga

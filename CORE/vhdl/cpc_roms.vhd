@@ -37,6 +37,17 @@
 --   4. Error si el fichero no cabe: mas de 16.512 bytes (16 KB + cabecera) se rechaza con un
 --      mensaje y la ranura queda vacia.
 --
+--   5. Descargar (v1.4, M7002, peticion de Dani). Espacio sobre una linea de ROM cargada hace
+--      que el firmware escriba IDLE en el CSR (M2M/rom/shell.asm, "M2M-UPSTREAM crtrom-unload").
+--      Una ranura libre se vacia (fuera de rom_map). Las tres que traen ROM de serie (OS,
+--      BASIC = banco 0 y AMSDOS = banco 7) vuelven a la ROM de serie: la carga automatica del
+--      arranque se escribe TAMBIEN en una copia aparte (i_dflt_*), que es la que se lee
+--      mientras use_dflt esta a '1'. La carga automatica es la unica que escribe con el CSR en
+--      IDLE (el Shell pone IDLE a todos los dispositivos en CRTROM_INIT, antes de cargar, y una
+--      carga manual pone siempre LDNG antes del primer byte), asi que basta con mirar el
+--      estado. Al descargar, el CPC pasa un momento por reset (unload_cnt) para que deje de
+--      ver la ROM quitada. Coste: 12 RAMB36 mas.
+--
 -- Dominios: todo lo de QNICE va en flanco de BAJADA (contrato S73 de la Porting Guide, igual que
 -- el puerto B de las BRAMs). rom_map y loading cruzan al dominio del core con xpm_cdc.
 ----------------------------------------------------------------------------------
@@ -129,6 +140,18 @@ architecture synthesis of cpc_roms is
 
    signal qnice_loading      : std_logic;
 
+   -- Descarga (punto 5 de la cabecera). Indices de use_dflt: 0 = OS, 1 = banco 0, 2 = banco 7.
+   signal use_dflt           : std_logic_vector(2 downto 0) := (others => '1');
+   signal unload_cnt         : unsigned(15 downto 0) := (others => '0');   -- ~1,3 ms a 50 MHz
+   signal dflt_we            : std_logic_vector(2 downto 0);
+   signal dflt_os_q          : std_logic_vector(7 downto 0);
+   signal dflt_b0_q          : std_logic_vector(7 downto 0);
+   signal dflt_b7_q          : std_logic_vector(7 downto 0);
+   signal main_use_dflt      : std_logic_vector(2 downto 0);
+   signal main_bank_d        : std_logic_vector(3 downto 0) := (others => '0');
+   signal lower_act_q        : std_logic_vector(7 downto 0);
+   signal upper_act_q        : std_logic_vector(7 downto 0);
+
    pure function str2data(str : string; index : integer) return std_logic_vector is
    begin
       if index + 1 <= str'length then
@@ -156,13 +179,32 @@ begin
    upper_b_we <= bram_we when slot /= C_SLOT_OS else '0';
    lower_b_we <= bram_we when slot  = C_SLOT_OS else '0';
 
+   -- Copia de serie: solo la carga automatica (CSR en IDLE) de las tres ranuras de serie
+   dflt_we(0) <= bram_we when slot = C_SLOT_OS and status(C_SLOT_OS) = C_REQ_IDLE else '0';
+   dflt_we(1) <= bram_we when slot = 0         and status(0)         = C_REQ_IDLE else '0';
+   dflt_we(2) <= bram_we when slot = 7         and status(7)         = C_REQ_IDLE else '0';
+
    ----------------------------------------------------------------------------------------------
    -- Lado QNICE: CSR, rom_map y deteccion de la cabecera
    ----------------------------------------------------------------------------------------------
 
    p_qnice : process (qnice_clk_i)
+      procedure set_dflt(s : natural; v : std_logic) is
+      begin
+         if s = C_SLOT_OS then
+            use_dflt(0) <= v;
+         elsif s = 0 then
+            use_dflt(1) <= v;
+         elsif s = 7 then
+            use_dflt(2) <= v;
+         end if;
+      end procedure set_dflt;
    begin
       if falling_edge(qnice_clk_i) then
+         if unload_cnt /= 0 then
+            unload_cnt <= unload_cnt - 1;
+         end if;
+
 
          -- Datos. La escritura duplicada de un mismo byte (QNICE puede mantener we mas de un
          -- ciclo) no altera nada: la BRAM se reescribe con lo mismo, y la suma de la cabecera
@@ -198,15 +240,23 @@ begin
                   if qnice_data_i(3 downto 0) = C_REQ_LDNG then
                      present(slot) <= '0';     -- se vuelve a poner con el primer byte
                      too_big(slot) <= '0';
+                     set_dflt(slot, '0');
                   elsif qnice_data_i(3 downto 0) = C_REQ_OK then
                      if file_size > C_MAX_FILE then
                         too_big(slot) <= '1';
                         present(slot) <= '0';  -- mejor sin ROM que con media
+                        set_dflt(slot, '1');   -- las de serie vuelven a la de serie
                      else
                         too_big(slot) <= '0';
                      end if;
                   elsif qnice_data_i(3 downto 0) = C_REQ_ERR then
                      present(slot) <= '0';
+                     set_dflt(slot, '1');
+                  else                         -- IDLE: descargar (o CRTROM_INIT al arrancar)
+                     present(slot) <= '0';
+                     too_big(slot) <= '0';
+                     set_dflt(slot, '1');
+                     unload_cnt    <= (others => '1');
                   end if;
                when C_CSR_FS_LO =>
                   file_size(15 downto 0)  <= unsigned(qnice_data_i);
@@ -218,8 +268,10 @@ begin
          end if;
 
          if qnice_rst_i = '1' then
-            status  <= (others => C_REQ_IDLE);
-            too_big <= (others => '0');
+            status     <= (others => C_REQ_IDLE);
+            too_big    <= (others => '0');
+            use_dflt   <= (others => '1');
+            unload_cnt <= (others => '0');
             -- present NO se borra: las ROMs cargadas siguen ahi aunque QNICE se reinicie
          end if;
       end if;
@@ -268,7 +320,7 @@ begin
                              status(10) = C_REQ_LDNG or status(11) = C_REQ_LDNG or
                              status(12) = C_REQ_LDNG or status(13) = C_REQ_LDNG or
                              status(14) = C_REQ_LDNG or status(15) = C_REQ_LDNG or
-                             status(16) = C_REQ_LDNG
+                             status(16) = C_REQ_LDNG or unload_cnt /= 0
                     else '0';
 
    ----------------------------------------------------------------------------------------------
@@ -287,7 +339,7 @@ begin
          address_a => cpu_addr_i,
          data_a    => (others => '0'),   -- el Z80 nunca escribe en ROM
          wren_a    => '0',
-         q_a       => lower_q_o,
+         q_a       => lower_act_q,
 
          clock_b   => qnice_clk_i,
          address_b => std_logic_vector(eff_offset(13 downto 0)),
@@ -309,7 +361,7 @@ begin
          address_a => rom_bank_i & cpu_addr_i,
          data_a    => (others => '0'),
          wren_a    => '0',
-         q_a       => upper_q_o,
+         q_a       => upper_act_q,
 
          clock_b   => qnice_clk_i,
          address_b => qnice_slot_i(3 downto 0) & std_logic_vector(eff_offset(13 downto 0)),
@@ -323,18 +375,61 @@ begin
    -- mientras se carga una ROM, y en ese rato el CPC esta en reset (loading_o).
    ----------------------------------------------------------------------------------------------
 
+   -- Copias de serie (punto 5): OS, BASIC y AMSDOS tal como los dejo la carga automatica
+   i_dflt_os : entity work.dualport_2clk_ram
+      generic map (ADDR_WIDTH => 14, DATA_WIDTH => 8, FALLING_A => false, FALLING_B => true)
+      port map (
+         clock_a => clk_main_i, address_a => cpu_addr_i, data_a => (others => '0'), wren_a => '0',
+         q_a => dflt_os_q,
+         clock_b => qnice_clk_i, address_b => std_logic_vector(eff_offset(13 downto 0)),
+         data_b => qnice_data_i(7 downto 0), wren_b => dflt_we(0), q_b => open);
+
+   i_dflt_b0 : entity work.dualport_2clk_ram
+      generic map (ADDR_WIDTH => 14, DATA_WIDTH => 8, FALLING_A => false, FALLING_B => true)
+      port map (
+         clock_a => clk_main_i, address_a => cpu_addr_i, data_a => (others => '0'), wren_a => '0',
+         q_a => dflt_b0_q,
+         clock_b => qnice_clk_i, address_b => std_logic_vector(eff_offset(13 downto 0)),
+         data_b => qnice_data_i(7 downto 0), wren_b => dflt_we(1), q_b => open);
+
+   i_dflt_b7 : entity work.dualport_2clk_ram
+      generic map (ADDR_WIDTH => 14, DATA_WIDTH => 8, FALLING_A => false, FALLING_B => true)
+      port map (
+         clock_a => clk_main_i, address_a => cpu_addr_i, data_a => (others => '0'), wren_a => '0',
+         q_a => dflt_b7_q,
+         clock_b => qnice_clk_i, address_b => std_logic_vector(eff_offset(13 downto 0)),
+         data_b => qnice_data_i(7 downto 0), wren_b => dflt_we(2), q_b => open);
+
+   -- El dato de la BRAM sale un ciclo despues de la direccion: el banco que elige entre la
+   -- copia activa y la de serie tiene que ser el de ese mismo ciclo.
+   p_bank_d : process (clk_main_i)
+   begin
+      if rising_edge(clk_main_i) then
+         main_bank_d <= rom_bank_i;
+      end if;
+   end process p_bank_d;
+
+   lower_q_o <= dflt_os_q when main_use_dflt(0) = '1' else lower_act_q;
+   upper_q_o <= dflt_b0_q when main_use_dflt(1) = '1' and main_bank_d = x"0" else
+                dflt_b7_q when main_use_dflt(2) = '1' and main_bank_d = x"7" else
+                upper_act_q;
+
    i_cdc_rom_map : xpm_cdc_array_single
       generic map (
-         WIDTH => 17
+         WIDTH => 20
       )
       port map (
-         src_clk               => qnice_clk_i,
-         src_in(15 downto 1)   => present(15 downto 1),
-         src_in(0)             => '1',              -- BASIC: el banco 0 existe siempre
-         src_in(16)            => qnice_loading,
-         dest_clk              => clk_main_i,
-         dest_out(15 downto 0) => rom_map_o,
-         dest_out(16)          => loading_o
+         src_clk                => qnice_clk_i,
+         src_in(15 downto 8)    => present(15 downto 8),
+         src_in(7)              => present(7) or use_dflt(2),   -- AMSDOS de serie
+         src_in(6 downto 1)     => present(6 downto 1),
+         src_in(0)              => '1',              -- BASIC: el banco 0 existe siempre
+         src_in(16)             => qnice_loading,
+         src_in(19 downto 17)   => use_dflt,
+         dest_clk               => clk_main_i,
+         dest_out(15 downto 0)  => rom_map_o,
+         dest_out(16)           => loading_o,
+         dest_out(19 downto 17) => main_use_dflt
       ); -- i_cdc_rom_map
 
 end architecture synthesis;

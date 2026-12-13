@@ -1,7 +1,7 @@
 CPC4MEGA65 Changelog
 ====================
 
-Version 1.4 (build M7001) - not released yet
+Version 1.4 (build M7002) - not released yet
 --------------------------------------------
 
 **Expansion ROMs, cassette tapes and snapshots.** Milestones 6 and 7. This
@@ -34,6 +34,18 @@ what the code does, not what has been verified on a MEGA65.
 - `Snapshot:` loads a `.SNA` (versions 1, 2 and 3, including the RLE-compressed
   `MEM0`/`MEM1` blocks of version 3) straight into the CPC's RAM and chips,
   using the motherboard's `sna_*` ports, and continues from it.
+
+### Removing what was loaded (build M7002)
+
+- Space on a `Tape:`, `Snapshot:` or ROM line that shows a file name removes
+  it and the line shows `<Load>` again (requested during the first hardware
+  test of M7001). Return still opens the file browser.
+- Removing a ROM resets the CPC. `OS`, `ROM 0` and `ROM 7` go back to the
+  6128 ROMs loaded at power-on (a shadow copy of each is kept in BRAM, 48 KB);
+  a failed load in those slots also keeps the 6128 ROM. Free banks become
+  empty.
+- Removing the tape stops and rewinds it. Removing a snapshot only clears the
+  name.
 
 ### Menu and settings
 
