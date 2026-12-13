@@ -65,7 +65,8 @@ the release as well so you can keep them next to the core on the SD card:
 Feature overview
 ----------------
 
-- **Machine**: Amstrad CPC 6128 (128 KB RAM), PAL video, Locomotive-compatible
+- **Machine**: Amstrad CPC 6128 (128 KB RAM), 664 or 464 (64 KB) from the
+  `Model` submenu (1.5), PAL video, Locomotive-compatible
   keyboard mapping on the MEGA65 keyboard, and joystick support with swappable
   ports.
 - **ROMs (not included)**: the core loads three mandatory 16 KB files from
@@ -170,7 +171,9 @@ a flux-level copier and is on the roadmap.
   place. It is a low-pass, so it does not damage the sound - but it does not
   model the 6128's output stage either. Doing it properly means deriving the
   coefficients from the real hardware, which is on the roadmap.
-- Only the CPC **6128** is implemented. The 464 and 664 are on the roadmap.
+- The 464 and 664 (1.5) need their own ROM files on the SD card
+  (`os464.rom`, `basic464.rom`, `os664.rom`, `basic664.rom`); without them
+  they start with the 6128 ROMs. The CPC+ and GX4000 are on the roadmap.
 - No tape support yet; see `ROADMAP.md`.
 - **Comments in the source refer to `DECISIONES.md`, which is not here.** It is
   a day-by-day development log kept outside this repository and deliberately

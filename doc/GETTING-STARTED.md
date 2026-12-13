@@ -20,7 +20,11 @@ it:
 
 **Where to get them:** https://www.cpcwiki.eu/index.php/ROM_List
 
-If one is missing the core will not boot, and it tells you *which* file it
+For the 464 and 664 models (version 1.5) you can add `os464.rom` and
+`basic464.rom`, and `os664.rom` and `basic664.rom`, in the same folder. They
+are optional; without them those models use the 6128 ROMs.
+
+If one of the three files above is missing the core will not boot, and it tells you *which* file it
 could not find. Read the filename on that screen rather than guessing.
 
 Also copy the `m2mcfg` file that comes with the core into the same folder,

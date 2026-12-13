@@ -18,6 +18,8 @@ architecture sim of tb_cpc_sna is
    signal pal : std_logic_vector(135 downto 0);
    signal psg : std_logic_vector(127 downto 0);
    signal ramcfg, romsel, gacfg : std_logic_vector(7 downto 0);
+   signal smodel : std_logic_vector(1 downto 0);   -- v1.5
+   signal smodel_ok : std_logic;
    signal done : boolean := false;
    type ram_t is array (0 to 131071) of natural range 0 to 255;
    signal ram : ram_t := (others => 0);
@@ -37,7 +39,8 @@ begin
       sna_load_o => load, sna_cpu_dir_o => cpu_dir, sna_crtc_addr_o => open, sna_crtc_regs_o => crtc_regs,
       sna_ga_inksel_o => open, sna_ga_palette_o => pal, sna_ga_config_o => gacfg, sna_ram_config_o => ramcfg,
       sna_rom_select_o => romsel, sna_ppi_a_o => open, sna_ppi_b_o => open, sna_ppi_c_o => open,
-      sna_ppi_control_o => open, sna_psg_addr_o => open, sna_psg_regs_o => psg);
+      sna_ppi_control_o => open, sna_psg_addr_o => open, sna_psg_regs_o => psg,
+      sna_model_o => smodel, sna_model_ok_o => smodel_ok);
 
    p_ram : process (mclk)
    begin
@@ -141,10 +144,12 @@ begin
          assert ram(i) = pat(i) report "v1: RAM mal en " & integer'image(i) & " = " & integer'image(ram(i)) & " esperado " & integer'image(pat(i)) severity failure;
       end loop;
       check_regs;
+      assert smodel_ok = '0' report "una v1 no dice modelo" severity failure;
       report "OK: SNA v1 64K";
 
       -- 2) v3 sin volcado plano: MEM0 comprimido (RLE) + MEM1 plano de 64K
       header(3, 0);
+      f(16#6D#) := 0;   -- v1.5: hecha en un 464
       n := 256;
       -- MEM0
       f(n) := character'pos('M'); f(n+1) := character'pos('E'); f(n+2) := character'pos('M'); f(n+3) := character'pos('0');
@@ -190,7 +195,8 @@ begin
          assert ram(65536 + i) = (i * 3 + 11) mod 256 report "v3 MEM1 mal en " & integer'image(i) severity failure;
       end loop;
       check_regs;
-      report "OK: SNA v3 con RLE";
+      assert smodel_ok = '1' and smodel = "10" report "modelo de la v3 (464) mal" severity failure;
+      report "OK: SNA v3 con RLE (modelo 464)";
 
       -- 3) fichero que no es un snapshot
       header(1, 64); f(3) := character'pos('X');

@@ -61,6 +61,9 @@ entity main is
       tape_sound_i            : in  std_logic;   -- opcion del menu: oir la carga
       tape_motor_o            : out std_logic;
 
+      -- CPC4MEGA65 (v1.5, M8): modelo elegido en el menu: 00 6128, 01 664, 10 464, 11 464+DDI-1
+      model_i                 : in  std_logic_vector(1 downto 0);
+
       -- CPC4MEGA65 M2: disquetera por imagen (.DSK/EDSK) - u765 + vdrives.
       -- El reparto de dominios NO es simetrico y es la trampa que marca la Porting Guide
       -- (Parte III seccion 3.I.3); ver PORTING-PLAN.md seccion 9:
@@ -314,6 +317,18 @@ signal sna_psg_regs     : std_logic_vector(127 downto 0);
 -- Reset de la placa del CPC: el de M2M mas los de las cargas de ROM y de instantanea. El u765 y
 -- la disquetera fisica NO lo reciben: siguen con el de M2M, como hasta la v1.2.
 signal mb_reset         : std_logic;
+
+-- CPC4MEGA65 (v1.5, M8): modelo. model_i es el del menu; model_eff el que lleva la maquina: el
+-- del menu, salvo que una instantanea diga otro (Amstrad.sv:634-639: "if(sna_load) model <=
+-- sna_model; else if(reset) model <= menu_model"). Cambiar el modelo en el menu reinicia el CPC
+-- (model_rst_cnt), porque el firmware solo mira la memoria y las ROMs al arrancar.
+signal sna_model        : std_logic_vector(1 downto 0);
+signal sna_model_ok     : std_logic;
+signal model_eff        : std_logic_vector(1 downto 0) := "00";
+signal model_menu_d     : std_logic_vector(1 downto 0) := "00";
+signal model_rst_cnt    : unsigned(15 downto 0) := (others => '0');   -- ~1,3 ms a 50 MHz
+signal model_rst        : std_logic;
+signal mb_ram64k        : std_logic;
 
 -- CPC4MEGA65 (v1.4, M7): sonido de la cinta. Amstrad.sv:1206 suma la senal de la cinta al audio
 -- de 8 bits con peso 8 (un 3 %); aqui lo mismo en 16 bits.
@@ -574,6 +589,7 @@ begin
          clk_main_i   => clk_main_i,
          cpu_addr_i   => mb_cpu_addr(13 downto 0),
          rom_bank_i   => mb_rom_bank(3 downto 0),
+         model_i      => model_eff,
          lower_q_o    => rom_lower_q,
          upper_q_o    => rom_upper_q,
          rom_map_o    => rom_map_16,
@@ -617,8 +633,42 @@ begin
          sna_ppi_c_o       => sna_ppi_c,
          sna_ppi_control_o => sna_ppi_control,
          sna_psg_addr_o    => sna_psg_addr,
-         sna_psg_regs_o    => sna_psg_regs
+         sna_psg_regs_o    => sna_psg_regs,
+         sna_model_o       => sna_model,
+         sna_model_ok_o    => sna_model_ok
       ); -- i_cpc_sna
+
+   -- CPC4MEGA65 (v1.5, M8): modelo de la maquina (ver la declaracion de model_eff)
+   p_model : process (clk_main_i)
+   begin
+      if rising_edge(clk_main_i) then
+         model_menu_d <= model_i;
+         if model_rst_cnt /= 0 then
+            model_rst_cnt <= model_rst_cnt - 1;
+         end if;
+         if model_i /= model_menu_d then
+            model_rst_cnt <= (others => '1');
+         end if;
+
+         if sna_load = '1' then
+            if sna_model_ok = '0' then
+               model_eff <= model_i;
+            elsif sna_model = "10" and model_i = "11" then
+               model_eff <= "11";          -- una de 464 en un 464 con DDI-1: se queda la DDI-1
+            else
+               model_eff <= sna_model;
+            end if;
+         elsif mb_reset = '1' then
+            model_eff <= model_i;
+         end if;
+      end if;
+   end process p_model;
+
+   model_rst <= '1' when model_rst_cnt /= 0 else '0';
+
+   -- 464 y 664: 64 KB. La MMU ignora entonces las escrituras de configuracion de RAM
+   -- (Amstrad_MMU.v:64, "~ram64k"), igual que Amstrad.sv:1022 ("ram64k(model != 2'd0)").
+   mb_ram64k <= '0' when model_eff = "00" else '1';
 
    ----------------------------------------------------------------------------------------------
    -- CPC4MEGA65 M1B: cen_16 (16MHz desde los 64MHz de clk_main_i, ver Amstrad.sv:119-129)
@@ -827,7 +877,7 @@ begin
 
    -- v1.4: tambien durante la carga de una ROM o de una instantanea (mismo motivo: CRTC parado)
    core_in_reset <= mb_reset;
-   mb_reset      <= reset_soft_i or reset_hard_i or rom_loading or sna_hold;
+   mb_reset      <= reset_soft_i or reset_hard_i or rom_loading or sna_hold or model_rst;
 
    p_reset_video : process (clk_main_i)
    begin
@@ -977,7 +1027,7 @@ begin
          vram_addr        => mb_vram_addr,
 
          rom_map          => mb_rom_map,
-         ram64k           => '0',
+         ram64k           => mb_ram64k,         -- v1.5 (M8): 464 y 664
          mem_addr         => mb_mem_addr,
          mem_rd           => mb_mem_rd,
          mem_wr           => mb_mem_wr,

@@ -275,29 +275,35 @@ signal main_rst               : std_logic;
 -- v1.4: Tape:/Snapshot: (lineas 6 y 7) entran en el menu principal, la disquetera baja +2,
 -- y el submenu de ROMs (lineas 20..41) empuja todo lo demas +22 (+24 en total), mas la
 -- linea nueva "Tape sound" (44) detras de "Swap joystick ports".
-constant C_MENU_FLOPPY_OFF     : natural := 12;    -- radio: la disquetera no se usa
-constant C_MENU_FLOPPY_A       : natural := 13;
-constant C_MENU_FLOPPY_B       : natural := 14;
-constant C_MENU_FLOPPY_FMT     : natural := 16;
-constant C_MENU_FLOPPY_COPY    : natural := 17;   -- M4034: copiar la imagen de la OTRA unidad al disquete
+-- v1.5 (M8): el submenu "Model" (lineas 9..17) entra delante de la disquetera: todo lo de
+-- debajo baja +9.
+constant C_MENU_MODEL_6128     : natural := 12;    -- radio: modelo (por defecto)
+constant C_MENU_MODEL_664      : natural := 13;
+constant C_MENU_MODEL_464      : natural := 14;
+constant C_MENU_MODEL_464DDI   : natural := 15;    -- 464 con la disquetera DDI-1 (AMSDOS)
+constant C_MENU_FLOPPY_OFF     : natural := 21;    -- radio: la disquetera no se usa
+constant C_MENU_FLOPPY_A       : natural := 22;
+constant C_MENU_FLOPPY_B       : natural := 23;
+constant C_MENU_FLOPPY_FMT     : natural := 25;
+constant C_MENU_FLOPPY_COPY    : natural := 26;   -- M4034: copiar la imagen de la OTRA unidad al disquete
 -- M5101 (v1.2): fuera C_MENU_FLOPPY_DUMP (y su linea, 17, con el separador): todo lo que venia
 -- detras baja 2. La linea 35 nueva es solo texto (la version) y no tiene constante.
-constant C_MENU_FLIP_JOYS      : natural := 43;
-constant C_MENU_TAPE_SOUND     : natural := 44;   -- v1.4
-constant C_MENU_HDMI_16_9_50   : natural := 49;
-constant C_MENU_HDMI_4_3_50    : natural := 50;
-constant C_MENU_HDMI_5_4_50    : natural := 51;
-constant C_MENU_CRT_EMULATION  : natural := 55;
-constant C_MENU_HDMI_ZOOM      : natural := 56;
-constant C_MENU_IMPROVE_AUDIO  : natural := 57;
+constant C_MENU_FLIP_JOYS      : natural := 52;
+constant C_MENU_TAPE_SOUND     : natural := 53;   -- v1.4
+constant C_MENU_HDMI_16_9_50   : natural := 58;
+constant C_MENU_HDMI_4_3_50    : natural := 59;
+constant C_MENU_HDMI_5_4_50    : natural := 60;
+constant C_MENU_CRT_EMULATION  : natural := 64;
+constant C_MENU_HDMI_ZOOM      : natural := 65;
+constant C_MENU_IMPROVE_AUDIO  : natural := 66;
 -- M5013: MENU 1.1. OPTM_SIZE 37. Desaparecen "Read disk now", "WRITE BACK TO DISK", "Auto
 -- write-back" y el submenu de pruebas de M5. El firmware (m2m-rom.asm) todavia referencia
 -- CPC_OSM_FLOPPY_TEST y CPC_OSM_FLOPPY_WB, que make_rom.sh genera a partir de ESTAS constantes:
 -- se dejan como ALIAS de FMT y COPY, para que desmarcar "la accion que ya no existe" sea
 -- desmarcar una que si existe y no haga dano (nunca se activan: ningun bit del core las pone).
 -- NO LEER con main_osm_control_i: valen lo mismo que FMT/COPY.
-constant C_MENU_FLOPPY_TEST    : natural := 16;   -- alias de FMT (solo para el firmware)
-constant C_MENU_FLOPPY_WB      : natural := 17;   -- alias de COPY (solo para el firmware)
+constant C_MENU_FLOPPY_TEST    : natural := 25;   -- alias de FMT (solo para el firmware)
+constant C_MENU_FLOPPY_WB      : natural := 26;   -- alias de COPY (solo para el firmware)
 
 ---------------------------------------------------------------------------------------------
 -- CPC4MEGA65 v1.4: ROMs (M6), snapshot y cinta (M7)
@@ -307,6 +313,7 @@ constant C_MENU_FLOPPY_WB      : natural := 17;   -- alias de COPY (solo para el
 -- bancos altos y 16 el OS. El decodificador de abajo traduce el ID de dispositivo a hueco.
 signal qnice_rom_sel          : std_logic;
 signal qnice_rom_slot         : std_logic_vector(4 downto 0);
+signal main_model             : std_logic_vector(1 downto 0);   -- v1.5 (M8)
 signal qnice_rom_data         : std_logic_vector(15 downto 0);
 
 signal qnice_sna_sel          : std_logic;
@@ -614,6 +621,9 @@ begin
          tape_sound_i            => main_osm_control_i(C_MENU_TAPE_SOUND),
          tape_motor_o            => main_tape_motor,
 
+         -- CPC4MEGA65 v1.5 (M8): modelo (radio del submenu "Model")
+         model_i                 => main_model,
+
          -- CPC4MEGA65 M2: disquetera. Ojo al reparto de dominios (ver main.vhd y
          -- PORTING-PLAN.md 9.1): main_img_* son de dominio core, qnice_sd_* de dominio QNICE.
          main_img_mounted_i      => main_img_mounted,
@@ -807,6 +817,12 @@ begin
    -- Core specific device handling (QNICE clock domain)
    ---------------------------------------------------------------------------------------------
 
+   -- CPC4MEGA65 v1.5 (M8): modelo elegido en el submenu "Model" (radio)
+   main_model <= "01" when main_osm_control_i(C_MENU_MODEL_664)    = '1' else
+                 "10" when main_osm_control_i(C_MENU_MODEL_464)    = '1' else
+                 "11" when main_osm_control_i(C_MENU_MODEL_464DDI) = '1' else
+                 "00";
+
    core_specific_devices : process(all)
    begin
       -- make sure that this is x"EEEE" by default and avoid a register here by having this default value
@@ -829,6 +845,14 @@ begin
       if qnice_dev_id_i(15 downto 4) = C_DEV_CPC_ROM_BANK_HI then
          qnice_rom_sel        <= '1';
          qnice_rom_slot       <= '0' & qnice_dev_id_i(3 downto 0);
+         qnice_dev_data_o     <= qnice_rom_data;
+      end if;
+
+      -- CPC4MEGA65 v1.5 (M8): ROMs de serie del 464 y del 664 (0x0120..0x0123), ranuras 17..20
+      -- de cpc_roms.vhd. Solo las escribe la carga automatica del arranque.
+      if qnice_dev_id_i(15 downto 4) = C_DEV_CPC_ROM_MODEL_HI and qnice_dev_id_i(3 downto 2) = "00" then
+         qnice_rom_sel        <= '1';
+         qnice_rom_slot       <= std_logic_vector(to_unsigned(17, 5) + unsigned(qnice_dev_id_i(1 downto 0)));
          qnice_dev_data_o     <= qnice_rom_data;
       end if;
 

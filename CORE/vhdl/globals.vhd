@@ -148,6 +148,14 @@ constant C_DEV_CPC_ROM_B12       : std_logic_vector(15 downto 0) := x"011C";
 constant C_DEV_CPC_ROM_B13       : std_logic_vector(15 downto 0) := x"011D";
 constant C_DEV_CPC_ROM_B14       : std_logic_vector(15 downto 0) := x"011E";
 constant C_DEV_CPC_ROM_B15       : std_logic_vector(15 downto 0) := x"011F";
+-- CPC4MEGA65 (v1.5, M8): las ROMs de serie de los otros modelos (ver cpc_roms.vhd). Solo las
+-- escribe la carga automatica del arranque (no tienen linea en el menu ni CSR); mega65.vhd las
+-- reconoce por los 12 bits altos y el nibble bajo es la ranura 17 + n de cpc_roms.vhd.
+constant C_DEV_CPC_ROM_MODEL_HI  : std_logic_vector(11 downto 0) := x"012";
+constant C_DEV_CPC_ROM_OS464     : std_logic_vector(15 downto 0) := x"0120";  -- OS 1.0
+constant C_DEV_CPC_ROM_BAS464    : std_logic_vector(15 downto 0) := x"0121";  -- BASIC 1.0
+constant C_DEV_CPC_ROM_OS664     : std_logic_vector(15 downto 0) := x"0122";  -- OS 1.1 del 664
+constant C_DEV_CPC_ROM_BAS664    : std_logic_vector(15 downto 0) := x"0123";  -- BASIC 1.1 del 664
 
 ----------------------------------------------------------------------------------------------------------
 -- Virtual Drive Management System
@@ -271,6 +279,12 @@ constant CPC_ROM_B12                   : string := "/cpc4mega65/rom12.rom" & END
 constant CPC_ROM_B13                   : string := "/cpc4mega65/rom13.rom" & ENDSTR;
 constant CPC_ROM_B14                   : string := "/cpc4mega65/rom14.rom" & ENDSTR;
 constant CPC_ROM_B15                   : string := "/cpc4mega65/rom15.rom" & ENDSTR;
+-- CPC4MEGA65 (v1.5, M8): ROMs de los modelos 464 y 664, OPCIONALES. Si faltan, ese modelo
+-- arranca con la ROM del 6128 en su lugar (cpc_roms.vhd), igual que hacia la v1.4.
+constant CPC_ROM_OS464                 : string := "/cpc4mega65/os464.rom" & ENDSTR;
+constant CPC_ROM_BAS464                : string := "/cpc4mega65/basic464.rom" & ENDSTR;
+constant CPC_ROM_OS664                 : string := "/cpc4mega65/os664.rom" & ENDSTR;
+constant CPC_ROM_BAS664                : string := "/cpc4mega65/basic664.rom" & ENDSTR;
 
 constant CPC_ROM_OS_START              : std_logic_vector(15 downto 0) := x"0000";
 constant CPC_ROM_B0_START              : std_logic_vector(15 downto 0) :=
@@ -306,7 +320,17 @@ constant CPC_ROM_B14_START             : std_logic_vector(15 downto 0) :=
 constant CPC_ROM_B15_START             : std_logic_vector(15 downto 0) :=
    std_logic_vector(to_unsigned(CPC_ROM_OS'length + CPC_ROM_B0'length + CPC_ROM_B7'length + CPC_ROM_B1'length + CPC_ROM_B2'length + CPC_ROM_B3'length + CPC_ROM_B4'length + CPC_ROM_B5'length + CPC_ROM_B6'length + CPC_ROM_B8'length + CPC_ROM_B9'length + CPC_ROM_B10'length + CPC_ROM_B11'length + CPC_ROM_B12'length + CPC_ROM_B13'length + CPC_ROM_B14'length, 16));
 
-constant C_CRTROMS_AUTO_NUM      : natural := 17;
+constant CPC_ROM_LEN_B15                : natural := CPC_ROM_OS'length + CPC_ROM_B0'length + CPC_ROM_B7'length + CPC_ROM_B1'length + CPC_ROM_B2'length + CPC_ROM_B3'length + CPC_ROM_B4'length + CPC_ROM_B5'length + CPC_ROM_B6'length + CPC_ROM_B8'length + CPC_ROM_B9'length + CPC_ROM_B10'length + CPC_ROM_B11'length + CPC_ROM_B12'length + CPC_ROM_B13'length + CPC_ROM_B14'length + CPC_ROM_B15'length;
+constant CPC_ROM_OS464_START           : std_logic_vector(15 downto 0) :=
+   std_logic_vector(to_unsigned(CPC_ROM_LEN_B15, 16));
+constant CPC_ROM_BAS464_START          : std_logic_vector(15 downto 0) :=
+   std_logic_vector(to_unsigned(CPC_ROM_LEN_B15 + CPC_ROM_OS464'length, 16));
+constant CPC_ROM_OS664_START           : std_logic_vector(15 downto 0) :=
+   std_logic_vector(to_unsigned(CPC_ROM_LEN_B15 + CPC_ROM_OS464'length + CPC_ROM_BAS464'length, 16));
+constant CPC_ROM_BAS664_START          : std_logic_vector(15 downto 0) :=
+   std_logic_vector(to_unsigned(CPC_ROM_LEN_B15 + CPC_ROM_OS464'length + CPC_ROM_BAS464'length + CPC_ROM_OS664'length, 16));
+
+constant C_CRTROMS_AUTO_NUM      : natural := 21;
 constant C_CRTROMS_AUTO_NAMES    : string  :=
    CPC_ROM_OS &
    CPC_ROM_B0 &
@@ -324,7 +348,11 @@ constant C_CRTROMS_AUTO_NAMES    : string  :=
    CPC_ROM_B12 &
    CPC_ROM_B13 &
    CPC_ROM_B14 &
-   CPC_ROM_B15;
+   CPC_ROM_B15 &
+   CPC_ROM_OS464 &
+   CPC_ROM_BAS464 &
+   CPC_ROM_OS664 &
+   CPC_ROM_BAS664;
 constant C_CRTROMS_AUTO          : crtrom_buf_array := (
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_OS,   C_CRTROMTYPE_MANDATORY, CPC_ROM_OS_START,
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B0,   C_CRTROMTYPE_MANDATORY, CPC_ROM_B0_START,
@@ -343,6 +371,10 @@ constant C_CRTROMS_AUTO          : crtrom_buf_array := (
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B13,  C_CRTROMTYPE_OPTIONAL,  CPC_ROM_B13_START,
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B14,  C_CRTROMTYPE_OPTIONAL,  CPC_ROM_B14_START,
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B15,  C_CRTROMTYPE_OPTIONAL,  CPC_ROM_B15_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_OS464,  C_CRTROMTYPE_OPTIONAL, CPC_ROM_OS464_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_BAS464, C_CRTROMTYPE_OPTIONAL, CPC_ROM_BAS464_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_OS664,  C_CRTROMTYPE_OPTIONAL, CPC_ROM_OS664_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_BAS664, C_CRTROMTYPE_OPTIONAL, CPC_ROM_BAS664_START,
    x"EEEE");
 
 ----------------------------------------------------------------------------------------------------------

@@ -12,6 +12,7 @@ architecture sim of tb_cpc_roms is
    signal qdo  : std_logic_vector(15 downto 0);
    signal cpu_addr : std_logic_vector(13 downto 0) := (others => '0');
    signal bank : std_logic_vector(3 downto 0) := (others => '0');
+   signal model : std_logic_vector(1 downto 0) := "00";   -- v1.5: 00 6128, 01 664, 10 464, 11 464+DDI-1
    signal lq, uq : std_logic_vector(7 downto 0);
    signal rmap : std_logic_vector(15 downto 0);
    signal loading : std_logic;
@@ -25,7 +26,7 @@ begin
    dut : entity work.cpc_roms port map (
       qnice_clk_i => qclk, qnice_rst_i => qrst, qnice_sel_i => sel, qnice_slot_i => slot,
       qnice_addr_i => q.addr, qnice_data_i => q.data, qnice_ce_i => q.ce, qnice_we_i => q.we,
-      qnice_data_o => qdo, clk_main_i => mclk, cpu_addr_i => cpu_addr, rom_bank_i => bank,
+      qnice_data_o => qdo, clk_main_i => mclk, cpu_addr_i => cpu_addr, rom_bank_i => bank, model_i => model,
       lower_q_o => lq, upper_q_o => uq, rom_map_o => rmap, loading_o => loading);
 
    p : process
@@ -168,6 +169,44 @@ begin
       assert rmap(7) = '1' report "rom_map(7) tras error mal" severity failure;
       check_upper(7, 52);
       report "OK: error en la 7 deja la de serie";
+      -- 8) v1.5 (M8): modelos. Sin sus ROMs, 464 y 664 usan las del 6128
+      model <= "10"; wait for 1 us;
+      check_lower(50); check_upper(0, 51);
+      assert rmap(7) = '0' report "el 464 no deberia tener AMSDOS" severity failure;
+      model <= "11"; wait for 1 us;
+      assert rmap(7) = '1' report "el 464+DDI-1 deberia tener AMSDOS" severity failure;
+      check_upper(7, 52);
+      report "OK: 464 sin sus ROMs usa las del 6128; AMSDOS solo con DDI-1";
+      -- 9) ROMs de serie del 464 (17 OS, 18 BASIC) y del 664 (19 OS, 20 BASIC)
+      autoload(17, 90); autoload(18, 91); autoload(19, 92);   -- el 664 sin BASIC propio
+      wait for 1 us;
+      model <= "10"; wait for 1 us;
+      check_lower(90); check_upper(0, 91); check_upper(12, 3);
+      model <= "11"; wait for 1 us;
+      check_lower(90); check_upper(0, 91); check_upper(7, 52);
+      model <= "01"; wait for 1 us;
+      check_lower(92); check_upper(0, 51); check_upper(7, 52);
+      assert rmap(7) = '1' report "el 664 deberia tener AMSDOS" severity failure;
+      autoload(20, 93); wait for 1 us;
+      check_upper(0, 93);
+      model <= "00"; wait for 1 us;
+      check_lower(50); check_upper(0, 51); check_upper(7, 52);
+      report "OK: ROMs de serie de 464 y 664";
+      -- 10) Una ROM cargada a mano manda sobre la de serie de cualquier modelo
+      model <= "10"; wait for 1 us;
+      load(16, 16384, false, 33, true);
+      load(7, 16384, false, 34, true);
+      wait for 1 us;
+      check_lower(33); check_upper(0, 91);
+      assert rmap(7) = '1' report "una ROM 7 cargada a mano en el 464 deberia verse" severity failure;
+      check_upper(7, 34);
+      unload(16); unload(7); wait for 1 us;
+      check_lower(90);
+      assert rmap(7) = '0' report "tras descargar la 7 el 464 no deberia tener AMSDOS" severity failure;
+      model <= "00"; wait for 1 us;
+      check_lower(50);
+      assert rmap(7) = '1' report "el 6128 deberia recuperar AMSDOS" severity failure;
+      report "OK: ROM a mano sobre modelo";
       done <= true; report "TB_ROMS PASADO"; wait;
    end process;
    -- loading tiene que verse activo durante la carga
