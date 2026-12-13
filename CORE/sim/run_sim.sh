@@ -2,6 +2,7 @@
 # CPC4MEGA65: ejecuta los bancos de pruebas VHDL de CORE/sim con GHDL (--std=08).
 #   uso (desde WSL, con GHDL instalado):   bash CORE/sim/run_sim.sh
 #   TBS="tb_fdc_phys"   elige bancos concretos; STOP=... cambia el tiempo maximo de simulacion
+#   v1.5 (M9): tb_cpc_plus (ASIC del 6128+, < 1 s; asic_unlock.v se modela en asic_unlock_sim.vhd)
 #   v1.4: tb_cpc_roms (~10 s), tb_cpc_sna (~4 min) y tb_cpc_tape (~3 min) con GHDL 4.1 mcode
 # Los bancos con SystemVerilog (el u765 real) van con xsim: ver run_xsim.ps1.
 set -u
@@ -15,11 +16,12 @@ fail=0
 ghdl -a --std=08 --workdir=$W -frelaxed --work=xpm sim/xpm_sim.vhd || fail=1
 $G sim/xpm_sim.vhd || fail=1
 V14="../M2M/vhdl/tdp_ram.vhd ../M2M/vhdl/2port2clk_ram.vhd sim/tb_qbus_pkg.vhd"
-for tb in ${TBS:-tb_fdc_phys tb_fdd_util tb_cpc_roms tb_cpc_sna tb_cpc_tape}; do
+for tb in ${TBS:-tb_fdc_phys tb_fdd_util tb_cpc_roms tb_cpc_plus tb_cpc_sna tb_cpc_tape}; do
    srcs=""
    case $tb in
       tb_cpc_roms) srcs="$V14 vhdl/cpc_roms.vhd sim/tb_cpc_roms.vhd";;
       tb_cpc_sna)  srcs="$V14 vhdl/cpc_sna.vhd sim/tb_cpc_sna.vhd";;
+      tb_cpc_plus) srcs="sim/asic_unlock_sim.vhd vhdl/cpc_plus.vhd sim/tb_cpc_plus.vhd";;
       tb_cpc_tape) srcs="$V14 ../M2M/vhdl/memory/avm_fifo.vhd ../M2M/vhdl/memory/avm_arbit.vhd ../M2M/vhdl/qnice2hyperram.vhd Amstrad_MiSTer/rtl/tzxplayer.vhd vhdl/cpc_tape.vhd sim/tb_cpc_tape.vhd";;
       tb_fdc_phys) srcs="vhdl/floppy_phys.vhd vhdl/fdd_mfm_rx.vhd vhdl/fdd_mfm_tx.vhd vhdl/fdc_phys.vhd vhdl/fdd_util.vhd vhdl/cpc_fdd.vhd sim/drive_model.vhd sim/tb_fdc_phys.vhd";;
       tb_fdd_util) srcs="vhdl/floppy_phys.vhd vhdl/fdd_mfm_rx.vhd vhdl/fdd_mfm_tx.vhd vhdl/fdc_phys.vhd vhdl/fdd_util.vhd vhdl/cpc_fdd.vhd sim/drive_model.vhd sim/tb_fdd_util.vhd";;

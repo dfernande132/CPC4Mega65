@@ -139,6 +139,13 @@ set fdd_files [list \
 add_files -norecurse -fileset sources_1 $fdd_files
 set_property file_type {VHDL 2008} [get_files $fdd_files]
 
+# CPC4MEGA65 (v1.5, M9): el ASIC del CPC+ (fase 1). asic_unlock.v viene del fork de
+# renaudguerin (ver su cabecera); cpc_plus.vhd es propio.
+add_files -norecurse -fileset sources_1 [list "$core_dir/plus/asic_unlock.v"]
+set_property file_type Verilog [get_files "$core_dir/plus/asic_unlock.v"]
+add_files -norecurse -fileset sources_1 [list "$core_dir/vhdl/cpc_plus.vhd"]
+set_property file_type {VHDL 2008} [get_files "$core_dir/vhdl/cpc_plus.vhd"]
+
 # CPC4MEGA65: si el log de sintesis da mas casos de [Synth 8-10632]/[Synth 8-1873]/
 # [Synth 8-2671] (construcciones SystemVerilog en un fichero marcado como Verilog puro) en
 # algun otro fichero - la correccion es marcar ESE fichero concreto como SystemVerilog

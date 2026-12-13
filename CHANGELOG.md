@@ -1,6 +1,34 @@
 CPC4MEGA65 Changelog
 ====================
 
+Version 1.5 (build M9101) - not released yet
+--------------------------------------------
+
+**CPC 6128+ cartridges (Milestone 9, phase 1).** Written before synthesis
+and hardware testing: it describes what the code does.
+
+- New `Cartridge` line in the main menu: loads a CPC+ cartridge (`.CPR`).
+  While a cartridge is loaded the machine is a 6128+: no internal ROMs, the
+  lower and upper ROMs come from the cartridge pages, and the CPC resets.
+  Space on the line unloads it and the menu model comes back.
+- Cartridges up to 256 KB (pages 0-15; every official cartridge and the
+  system cartridge are 128 KB). They share the 256 KB BRAM of the expansion
+  ROMs, so loading one drops ROMs 1-15 until the next power-on; BASIC and
+  AMSDOS come back by themselves on unload. No extra BRAM.
+- Plus ASIC basics: the unlock sequence, the cartridge MMU (ROM select
+  `&80-&9F`, RMR2 for the lower ROM at `&0000`/`&4000`/`&8000`), the ASIC
+  register page at `&4000` with the 12-bit palette (`&6400-&643F`), and
+  Gate Array colour writes translated to the 12-bit palette.
+- Not yet: hardware sprites, split screen, soft scroll, programmable
+  interrupts (phase 2), DMA sound (phase 3), GX4000 and 464+ (phase 4).
+- `tools/make_plus_cpr.py` builds a system cartridge from separate ROMs
+  (OS v4, BASIC 1.1 Plus, AMSDOS).
+- The menu grows to 71 lines: the release needs a new 71-byte `m2mcfg`.
+- Code: `CORE/vhdl/cpc_plus.vhd` (new), the cartridge loader in
+  `cpc_roms.vhd`, and two small changes in the submodule's Gate Array
+  (identity inks in Plus mode and the pen output). `CORE/plus/asic_unlock.v`
+  is copied from renaudguerin's Plus/GX4000 MiSTer fork (GPL).
+
 Version 1.5 (build M8001) - not released yet
 --------------------------------------------
 

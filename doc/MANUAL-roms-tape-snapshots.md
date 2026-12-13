@@ -136,3 +136,21 @@ Settings file
 The menu grew from 36 to 61 lines, so a settings file from 1.2 or older is not
 used by 1.4 (the framework only accepts a file of the exact size). The core
 starts with its defaults, and the release includes a new `m2mcfg`.
+
+## CPC+ cartridges (`.CPR`)
+
+Version 1.5 adds the `Cartridge` line to the main menu. A CPC+ has no ROMs
+of its own: its firmware, BASIC and AMSDOS live on the cartridge. While a
+cartridge is loaded the core is a CPC 6128+; Space on the line unloads it
+and the machine goes back to the model chosen in the `Model` submenu.
+
+- Cartridges up to 256 KB are supported. They use the same memory as the
+  expansion ROMs, so after loading one, ROMs 1-15 are gone until the next
+  power-on (BASIC and AMSDOS come back by themselves).
+- To boot the 6128+ like a real one you need its system cartridge. If you
+  only have the separate ROMs, build it with
+  `python tools/make_plus_cpr.py --page 0 os6128plus.rom --page 1
+  basic6128plus.rom --page 3 amsdos.rom -o system6128plus.cpr`. Without page
+  2 (Burnin' Rubber) only the BASIC option of the start-up menu works.
+- Phase 1 only: games that use hardware sprites, split screens, raster
+  interrupts or DMA sound will not look or sound right yet.

@@ -290,6 +290,20 @@ signal main_ram_q_b     : std_logic_vector(7 downto 0);
 -- una sola BRAM con los 16 bancos; el banco lo pone la MMU en la direccion, ya no es un mux.
 signal rom_lower_q      : std_logic_vector(7 downto 0);
 signal rom_upper_q      : std_logic_vector(7 downto 0);
+
+-- CPC4MEGA65 (v1.5, M9 fase 1): CPC+ con cartucho (cpc_plus.vhd)
+signal plus_mode        : std_logic;                       -- hay cartucho .CPR: el CPC es un 6128+
+signal plus_unlocked    : std_logic;
+signal plus_cart_rd     : std_logic;
+signal plus_cart_page   : std_logic_vector(3 downto 0);
+signal plus_asic_sel    : std_logic;
+signal plus_asic_q      : std_logic_vector(7 downto 0);
+signal plus_red         : std_logic_vector(7 downto 0);
+signal plus_green       : std_logic_vector(7 downto 0);
+signal plus_blue        : std_logic_vector(7 downto 0);
+signal mb_pen           : std_logic_vector(5 downto 0);
+signal cpc_rom_bank     : std_logic_vector(3 downto 0);
+signal cpc_red, cpc_green, cpc_blue : std_logic_vector(7 downto 0);
 signal rom_map_16       : std_logic_vector(15 downto 0);
 signal rom_loading      : std_logic;   -- carga de una ROM desde el menu: CPC en reset
 
@@ -588,13 +602,41 @@ begin
 
          clk_main_i   => clk_main_i,
          cpu_addr_i   => mb_cpu_addr(13 downto 0),
-         rom_bank_i   => mb_rom_bank(3 downto 0),
+         rom_bank_i   => cpc_rom_bank,
          model_i      => model_eff,
          lower_q_o    => rom_lower_q,
          upper_q_o    => rom_upper_q,
          rom_map_o    => rom_map_16,
-         loading_o    => rom_loading
+         loading_o    => rom_loading,
+         plus_o       => plus_mode
       ); -- i_cpc_roms
+
+   -- v1.5 (M9): con cartucho, el banco de la BRAM de la ROM alta es la pagina del cartucho
+   cpc_rom_bank <= plus_cart_page when plus_mode = '1' else mb_rom_bank(3 downto 0);
+
+   -- CPC4MEGA65 (v1.5, M9 fase 1): el ASIC del 6128+ (MMU del cartucho, desbloqueo y paleta)
+   i_cpc_plus : entity work.cpc_plus
+      port map (
+         clk_i        => clk_main_i,
+         reset_i      => mb_reset,
+         plus_i       => plus_mode,
+         cpu_addr_i   => mb_cpu_addr,
+         cpu_dout_i   => mb_cpu_dout,
+         iorq_i       => mb_iorq,
+         wr_i         => mb_wr,
+         mem_rd_i     => mb_mem_rd,
+         mem_wr_i     => mb_mem_wr,
+         unlocked_o   => plus_unlocked,
+         cart_rd_o    => plus_cart_rd,
+         cart_page_o  => plus_cart_page,
+         asic_sel_o   => plus_asic_sel,
+         asic_q_o     => plus_asic_q,
+         ce_pix_i     => cen_16,
+         pen_i        => mb_pen,
+         red_o        => plus_red,
+         green_o      => plus_green,
+         blue_o       => plus_blue
+      ); -- i_cpc_plus
 
    -- rom_map: solo los bancos 0-15 pueden existir. Un banco por encima de 15 la MMU lo convierte
    -- en el 0, igual que un banco vacio (Amstrad_MMU.v:71).
@@ -668,7 +710,8 @@ begin
 
    -- 464 y 664: 64 KB. La MMU ignora entonces las escrituras de configuracion de RAM
    -- (Amstrad_MMU.v:64, "~ram64k"), igual que Amstrad.sv:1022 ("ram64k(model != 2'd0)").
-   mb_ram64k <= '0' when model_eff = "00" else '1';
+   -- v1.5 (M9): el 6128+ tiene 128 KB, como el 6128
+   mb_ram64k <= '0' when model_eff = "00" or plus_mode = '1' else '1';
 
    ----------------------------------------------------------------------------------------------
    -- CPC4MEGA65 M1B: cen_16 (16MHz desde los 64MHz de clk_main_i, ver Amstrad.sv:119-129)
@@ -742,7 +785,8 @@ begin
                       '0' & mb_mem_addr(15 downto 0) when mb_mem_addr(20 downto 16) = "00010" else
                       '1' & mb_mem_addr(15 downto 0);
    main_ram_data_a <= sna_ram_data when sna_ram_we = '1' else mb_cpu_dout;
-   main_ram_wren_a <= sna_ram_we or (mb_mem_wr and not mb_romen);
+   -- v1.5 (M9): la pagina del ASIC tapa la RAM de debajo tambien para escribir
+   main_ram_wren_a <= sna_ram_we or (mb_mem_wr and not mb_romen and not plus_asic_sel);
 
    -- CPC4MEGA65 M2: banco de ROM alta seleccionado. NO hace falta tocar Amstrad_MMU.v ni sacar
    -- un puerto nuevo: la MMU ya publica el banco dentro de la direccion que saca por mem_addr.
@@ -762,7 +806,13 @@ begin
    -- eso ultimo tocaria el camino de arranque ya validado en hardware en M1.
    -- CPC4MEGA65 (v1.4, M6): la ROM alta ya no se elige aqui por banco (antes: AMSDOS si el banco
    -- era el 7, BASIC si no). El banco forma parte de la direccion de su BRAM (cpc_roms.vhd).
+   -- v1.5 (M9): con cartucho manda cpc_plus.vhd: pagina del ASIC, o pagina del cartucho (que
+   -- sale de la BRAM de la ROM alta, rom_upper_q, tanto para la ROM baja como para la alta).
+   -- El romen del Gate Array no se mira: la ROM baja puede estar en &4000 o en &8000 (RMR2).
    mb_cpu_din <= u765_dout           when (u765_sel = '1' and io_rd = '1') else
+                 plus_asic_q         when (plus_mode = '1' and plus_asic_sel = '1' and mb_mem_rd = '1') else
+                 rom_upper_q         when (plus_mode = '1' and plus_cart_rd = '1') else
+                 main_ram_q_a        when (plus_mode = '1' and mb_mem_rd = '1') else
                  rom_lower_q         when (mb_romen = '1' and mb_cpu_addr(15) = '0') else
                  rom_upper_q         when (mb_romen = '1' and mb_cpu_addr(15) = '1') else
                  main_ram_q_a        when mb_mem_rd = '1' else
@@ -900,9 +950,15 @@ begin
       end if;
    end process p_reset_video;
 
-   video_red_o    <= (others => '0') when core_in_reset = '1' else cm_red;
-   video_green_o  <= (others => '0') when core_in_reset = '1' else cm_green;
-   video_blue_o   <= (others => '0') when core_in_reset = '1' else cm_blue;
+   -- v1.5 (M9): en el 6128+ el color sale de la paleta de 12 bits del ASIC (cpc_plus.vhd), con
+   -- la misma latencia que color_mix; los sincronismos siguen saliendo de color_mix.
+   cpc_red   <= plus_red   when plus_mode = '1' else cm_red;
+   cpc_green <= plus_green when plus_mode = '1' else cm_green;
+   cpc_blue  <= plus_blue  when plus_mode = '1' else cm_blue;
+
+   video_red_o    <= (others => '0') when core_in_reset = '1' else cpc_red;
+   video_green_o  <= (others => '0') when core_in_reset = '1' else cpc_green;
+   video_blue_o   <= (others => '0') when core_in_reset = '1' else cpc_blue;
    video_hs_o     <= rv_hs           when core_in_reset = '1' else cm_hs;
    video_vs_o     <= rv_vs           when core_in_reset = '1' else cm_vs;
    video_hblank_o <= rv_hblank       when core_in_reset = '1' else cm_hblank;
@@ -1047,7 +1103,11 @@ begin
          ga_ready         => open,
          irq              => '0',
          nmi              => '0',
-         cursor           => open
+         cursor           => open,
+
+         plus_mode        => plus_mode,         -- v1.5 (M9), ver cpc_plus.vhd
+         plus_unlocked    => plus_unlocked,
+         ga_pen           => mb_pen
       ); -- i_amstrad_motherboard
 
    ----------------------------------------------------------------------------------------------

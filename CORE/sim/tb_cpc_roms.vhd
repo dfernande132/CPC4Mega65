@@ -16,6 +16,7 @@ architecture sim of tb_cpc_roms is
    signal lq, uq : std_logic_vector(7 downto 0);
    signal rmap : std_logic_vector(15 downto 0);
    signal loading : std_logic;
+   signal plus : std_logic;
    signal done : boolean := false;
    function pat(i : natural; seed : natural) return std_logic_vector is
    begin return std_logic_vector(to_unsigned((i * 7 + seed + i / 256) mod 256, 8)); end;
@@ -27,7 +28,8 @@ begin
       qnice_clk_i => qclk, qnice_rst_i => qrst, qnice_sel_i => sel, qnice_slot_i => slot,
       qnice_addr_i => q.addr, qnice_data_i => q.data, qnice_ce_i => q.ce, qnice_we_i => q.we,
       qnice_data_o => qdo, clk_main_i => mclk, cpu_addr_i => cpu_addr, rom_bank_i => bank, model_i => model,
-      lower_q_o => lq, upper_q_o => uq, rom_map_o => rmap, loading_o => loading);
+      lower_q_o => lq, upper_q_o => uq, rom_map_o => rmap, loading_o => loading,
+      plus_o => plus);
 
    p : process
       procedure wr(a : std_logic_vector(27 downto 0); d : natural) is
@@ -93,6 +95,46 @@ begin
       begin
          sel <= '1'; slot <= std_logic_vector(to_unsigned(s, 5));
          wr(qaddr(16#FFFF#, 0), 0);
+         sel <= '0';
+         wait for 2 us;
+      end procedure;
+      -- v1.5 (M9): un .CPR por el dispositivo del cartucho (ranura 21). kind 0 bueno, 1 sin
+      -- "RIFF", 2 con un bloque cb16.
+      procedure cart_load(kind : natural; expect_ok : boolean) is
+         variable pos : natural := 0; variable v : natural;
+         procedure b(x : natural) is begin wr(baddr(pos), x); pos := pos + 1; end procedure;
+         procedure s4(c0, c1, c2, c3 : character) is
+         begin b(character'pos(c0)); b(character'pos(c1)); b(character'pos(c2)); b(character'pos(c3)); end procedure;
+         procedure len(n : natural) is
+         begin b(n mod 256); b((n / 256) mod 256); b(n / 65536); b(0); end procedure;
+         procedure page(c2, c3 : character; n : natural; seed : natural) is
+         begin
+            s4('c', 'b', c2, c3); len(n);
+            for i in 0 to n - 1 loop b(to_integer(unsigned(pat(i, seed)))); end loop;
+            if n mod 2 = 1 then b(0); end if;
+         end procedure;
+      begin
+         sel <= '1'; slot <= std_logic_vector(to_unsigned(21, 5));
+         wr(qaddr(16#FFFF#, 0), 1);                       -- LDNG
+         if kind = 1 then s4('R', 'I', 'F', 'X'); else s4('R', 'I', 'F', 'F'); end if;
+         len(0); s4('A', 'M', 'S', '!');
+         s4('f', 'm', 't', ' '); len(3); b(1); b(2); b(3); b(0);
+         if kind = 2 then
+            page('1', '6', 10, 70);
+         else
+            page('0', '0', 16384, 60);
+            page('0', '1', 99, 61);
+            page('0', '3', 16384, 63);
+         end if;
+         wr(qaddr(16#FFFF#, 1), pos mod 65536);
+         wr(qaddr(16#FFFF#, 2), pos / 65536);
+         wr(qaddr(16#FFFF#, 0), 3);                       -- OK
+         rd(qaddr(16#FFFF#, 16#10#), v);
+         if expect_ok then
+            assert v = 2 report "cartucho: PARSEST no es READY: " & integer'image(v) severity failure;
+         else
+            assert v = 3 report "cartucho: PARSEST no es ERROR: " & integer'image(v) severity failure;
+         end if;
          sel <= '0';
          wait for 2 us;
       end procedure;
@@ -207,6 +249,31 @@ begin
       check_lower(50);
       assert rmap(7) = '1' report "el 6128 deberia recuperar AMSDOS" severity failure;
       report "OK: ROM a mano sobre modelo";
+
+      -- 11) v1.5 (M9): cartucho .CPR. Bloque "fmt " de longitud impar (con relleno), cb00 entero,
+      --     cb01 corto e impar, y cb03 entero. Pagina N -> banco N de la ROM alta.
+      cart_load(0, true);
+      assert plus = '1' report "con cartucho plus_o deberia ser 1" severity failure;
+      check_upper(0, 60); check_upper(3, 63);
+      bank <= x"1";
+      for i in 0 to 98 loop
+         wait until rising_edge(mclk);
+         cpu_addr <= std_logic_vector(to_unsigned(i, 14));
+         wait until rising_edge(mclk); wait until rising_edge(mclk);
+         assert uq = pat(i, 61) report "cb01 mal en " & integer'image(i) severity failure;
+      end loop;
+      report "OK: cartucho .CPR cargado";
+      -- 12) Descargar: fuera el modo Plus, y BASIC y AMSDOS vuelven a los de serie
+      unload(21); wait for 1 us;
+      assert plus = '0' report "tras descargar plus_o deberia ser 0" severity failure;
+      check_upper(0, 51); check_upper(7, 52);
+      report "OK: descargar el cartucho restaura BASIC y AMSDOS";
+      -- 13) Ficheros malos: no es RIFF, y una pagina 16 (no cabe en 256 KB)
+      cart_load(1, false);
+      assert plus = '0' report "un .CPR malo no deberia activar el Plus" severity failure;
+      cart_load(2, false);
+      assert plus = '0' report "un .CPR de mas de 256 KB no deberia activar el Plus" severity failure;
+      report "OK: cartuchos malos rechazados";
       done <= true; report "TB_ROMS PASADO"; wait;
    end process;
    -- loading tiene que verse activo durante la carga

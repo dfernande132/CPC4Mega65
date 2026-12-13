@@ -128,6 +128,9 @@ constant C_DEV_CPC_MOUNT_B       : std_logic_vector(15 downto 0) := x"0104";  --
 -- CPC4MEGA65 (v1.4): instantaneas y cinta (Milestone 7), ver cpc_sna.vhd y cpc_tape.vhd
 constant C_DEV_CPC_SNA           : std_logic_vector(15 downto 0) := x"0107";  -- .SNA, directo a la RAM del CPC
 constant C_DEV_CPC_TAPE          : std_logic_vector(15 downto 0) := x"0108";  -- .CDT, a la HyperRAM
+-- CPC4MEGA65 (v1.5, M9): cartucho .CPR del CPC+. Lo atiende cpc_roms.vhd (ranura 21): sus paginas
+-- de 16 KB van a la misma BRAM de 256 KB que los bancos de ROM alta (decision de Dani).
+constant C_DEV_CPC_CART          : std_logic_vector(15 downto 0) := x"0109";
 -- CPC4MEGA65 (v1.4, M6): los 16 bancos de ROM alta, uno por dispositivo, 0x0110 + banco. Los
 -- dispositivos 0x0101 (BASIC) y 0x0105 (AMSDOS) de la v1.2 son ahora los bancos 0 y 7. mega65.vhd
 -- reconoce el rango entero por los 12 bits altos (C_DEV_CPC_ROM_BANK_HI).
@@ -221,19 +224,20 @@ constant C_CRTROMTYPE_OPTIONAL   : std_logic_vector(15 downto 0) := x"0004";
 -- porque el Shell escribe el CSR en la ventana 0xFFFF del dispositivo y para la HyperRAM eso
 -- seria una direccion de memoria mas, sin nadie que conteste. Por eso cpc_tape.vhd hace de
 -- dispositivo y es el quien escribe en la HyperRAM (igual que el C64MEGA65 con los .CRT).
-constant C_CRTROMS_MAN_NUM       : natural := 19;
+constant C_CRTROMS_MAN_NUM       : natural := 20;
 constant C_CRTROMS_MAN           : crtrom_buf_array := (
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_TAPE,      --  0 Tape
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_SNA,       --  1 Snapshot
-   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_OS,    --  2 OS (ROM baja)
-   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B0,    --  3 ROM 0 (BASIC)
-   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B1,    --  4
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_CART,      --  2 Cartridge (v1.5, M9)
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_OS,    --  3 OS (ROM baja)
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B0,    --  4 ROM 0 (BASIC)
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B1,    --  5
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B2,
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B3,
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B4,
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B5,
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B6,
-   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B7,    -- 10 ROM 7 (AMSDOS)
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B7,    -- 11 ROM 7 (AMSDOS)
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B8,
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B9,
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B10,
@@ -241,7 +245,7 @@ constant C_CRTROMS_MAN           : crtrom_buf_array := (
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B12,
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B13,
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B14,
-   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B15,   -- 18 ROM 15
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B15,   -- 19 ROM 15
    x"EEEE");
 
 -- CPC4MEGA65 M2: los device IDs (C_DEV_CPC_*) se declaran mas arriba, antes de la seccion de
