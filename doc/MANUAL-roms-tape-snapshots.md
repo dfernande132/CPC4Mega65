@@ -47,9 +47,14 @@ where it was taken. Nothing has to be typed.
 
 - Versions 1, 2 and 3 of the format are understood, including the compressed
   memory blocks of version 3.
-- 64 KB and 128 KB snapshots both work. A 464 or 664 snapshot runs on the 6128
-  core; the ROMs in place are the 6128 ones, which matters only to the rare
-  program that calls the firmware in a non-standard way.
+- 64 KB and 128 KB snapshots both work.
+- **Snapshots taken on a 464 or 664 need that machine's ROMs** whenever the
+  game uses the firmware, which is most of them: the firmware's jump blocks in
+  the saved RAM point into the 464/664 ROM, and with the 6128 ROM the CPC
+  crashes and resets. Byte `0x6D` of the file says the model (0 = 464, 1 = 664,
+  2 = 6128). Load the 464 (or 664) OS into `OS:` and its BASIC into
+  `ROM 0 BASIC:` first, then the snapshot. Games that switch both ROMs off run
+  either way.
 - Files that are not snapshots are refused with "Not a CPC snapshot", and the
   CPC simply restarts.
 
