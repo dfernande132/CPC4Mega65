@@ -18,7 +18,7 @@ Tape
 ----
 
 `Tape:` in the main menu loads a `.CDT` file (a `.TZX` works too: it is the same
-format) into the MEGA65's HyperRAM. Up to 4 MB, which is far more than any CPC
+format) into the MEGA65's HyperRAM. Up to 3 MB, which is far more than any CPC
 tape.
 
 Loading the file does not start it. On the 6128 the cassette is not the default
@@ -144,9 +144,13 @@ of its own: its firmware, BASIC and AMSDOS live on the cartridge. While a
 cartridge is loaded the core is a CPC 6128+; Space on the line unloads it
 and the machine goes back to the model chosen in the `Model` submenu.
 
-- Cartridges up to 256 KB are supported. They use the same memory as the
-  expansion ROMs, so after loading one, ROMs 1-15 are gone until the next
-  power-on (BASIC and AMSDOS come back by themselves).
+- Cartridges up to 512 KB are supported. The file goes to HyperRAM and the
+  memory of the expansion ROMs holds the 16 pages in use, so after loading
+  one, ROMs 1-15 are gone until the next power-on (BASIC and AMSDOS come
+  back by themselves). Cartridges up to 256 KB always run at full speed.
+  On bigger ones, the first time the game switches to a page that is not
+  held, the CPC pauses for about a third of a millisecond while it is
+  copied.
 - To boot the 6128+ like a real one you need its system cartridge. If you
   only have the separate ROMs, build it with
   `python tools/make_plus_cpr.py --page 0 os6128plus.rom --page 1

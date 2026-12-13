@@ -145,6 +145,8 @@ add_files -norecurse -fileset sources_1 [list "$core_dir/plus/asic_unlock.v"]
 set_property file_type Verilog [get_files "$core_dir/plus/asic_unlock.v"]
 add_files -norecurse -fileset sources_1 [list "$core_dir/vhdl/cpc_plus.vhd"]
 set_property file_type {VHDL 2008} [get_files "$core_dir/vhdl/cpc_plus.vhd"]
+add_files -norecurse -fileset sources_1 [list "$core_dir/vhdl/cpc_cart.vhd"]
+set_property file_type {VHDL 2008} [get_files "$core_dir/vhdl/cpc_cart.vhd"]
 
 # CPC4MEGA65: si el log de sintesis da mas casos de [Synth 8-10632]/[Synth 8-1873]/
 # [Synth 8-2671] (construcciones SystemVerilog en un fichero marcado como Verilog puro) en

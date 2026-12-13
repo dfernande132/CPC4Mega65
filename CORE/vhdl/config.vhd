@@ -97,7 +97,8 @@ constant SCR_WELCOME : string :=
    -- v1.4: primera build de M6 (ROMs) + M7 (cinta y snapshots). Numero de build M7001: la
    -- release toma el del ultimo milestone que entra. M7002: Espacio descarga cinta, SNA y ROMs.
    -- v1.5: M8001 = modelos 464 / 664 / 6128 (Milestone 8). M9101 = CPC 6128+ fase 1 (cartucho).
-   "Status: v1.5 (M9101)\n\n" &
+   -- M9102 = cartuchos de hasta 512 KB (HyperRAM + cache de paginas).
+   "Status: v1.5 (M9102)\n\n" &
 
    "Based on MiSTer-devel/Amstrad_MiSTer\n" &
    "Powered by MiSTer2MEGA65,\n" &

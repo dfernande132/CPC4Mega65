@@ -29,15 +29,15 @@ def read_rom(path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--page", nargs=2, action="append", metavar=("N", "ROM"), required=True,
-                    help="pagina del cartucho (0..15) y fichero de 16 KB")
+                    help="pagina del cartucho (0..31) y fichero de 16 KB")
     ap.add_argument("-o", "--output", required=True, help="fichero .cpr de salida")
     args = ap.parse_args()
 
     pages = {}
     for n, path in args.page:
         n = int(n)
-        if not 0 <= n <= 15:
-            sys.exit(f"pagina {n}: el core guarda las paginas 0..15 (256 KB)")
+        if not 0 <= n <= 31:
+            sys.exit(f"pagina {n}: un cartucho tiene las paginas 0..31 (512 KB)")
         pages[n] = read_rom(path)
 
     body = b"AMS!"

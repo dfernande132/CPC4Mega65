@@ -109,6 +109,9 @@ constant C_HMAP_DEMO          : std_logic_vector(15 downto 0) := x"0200";     --
 -- abajo es del framework (el escalador de HDMI). cpc_tape.vhd la direcciona por palabras de 16
 -- bits: 0x0200 ventanas de 4 kW = palabra 0x200000.
 constant C_HMAP_TAPE          : std_logic_vector(15 downto 0) := x"0200";
+-- CPC4MEGA65 (v1.5, M9): desde M9 la cinta se queda en 3 MB (4 a 7 MB) y el ultimo MEGA (7 a 8 MB)
+-- es del cartucho .CPR (cpc_cart.vhd): 0x0380 ventanas de 4 kW = palabra 0x380000.
+constant C_HMAP_CART          : std_logic_vector(15 downto 0) := x"0380";
 
 ----------------------------------------------------------------------------------------------------------
 -- CPC4MEGA65: device IDs de QNICE especificos del core
@@ -128,8 +131,9 @@ constant C_DEV_CPC_MOUNT_B       : std_logic_vector(15 downto 0) := x"0104";  --
 -- CPC4MEGA65 (v1.4): instantaneas y cinta (Milestone 7), ver cpc_sna.vhd y cpc_tape.vhd
 constant C_DEV_CPC_SNA           : std_logic_vector(15 downto 0) := x"0107";  -- .SNA, directo a la RAM del CPC
 constant C_DEV_CPC_TAPE          : std_logic_vector(15 downto 0) := x"0108";  -- .CDT, a la HyperRAM
--- CPC4MEGA65 (v1.5, M9): cartucho .CPR del CPC+. Lo atiende cpc_roms.vhd (ranura 21): sus paginas
--- de 16 KB van a la misma BRAM de 256 KB que los bancos de ROM alta (decision de Dani).
+-- CPC4MEGA65 (v1.5, M9): cartucho .CPR del CPC+. Lo atiende cpc_cart.vhd (en mega65.vhd): el fichero
+-- entero va a la HyperRAM (C_HMAP_CART) y la BRAM de 256 KB de los bancos de ROM alta hace de cache de
+-- 16 paginas (cpc_plus.vhd). Hasta 512 KB (decision de Dani).
 constant C_DEV_CPC_CART          : std_logic_vector(15 downto 0) := x"0109";
 -- CPC4MEGA65 (v1.4, M6): los 16 bancos de ROM alta, uno por dispositivo, 0x0110 + banco. Los
 -- dispositivos 0x0101 (BASIC) y 0x0105 (AMSDOS) de la v1.2 son ahora los bancos 0 y 7. mega65.vhd

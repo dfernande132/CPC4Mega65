@@ -1,6 +1,27 @@
 CPC4MEGA65 Changelog
 ====================
 
+Version 1.5 (build M9102) - not released yet
+--------------------------------------------
+
+**Cartridges up to 512 KB (Milestone 9, phase 1).** Written before
+synthesis and hardware testing.
+
+- Cartridges with pages 16-31 now work (new games such as Alcon and
+  Scramble are 512 KB). The whole `.CPR` file goes to HyperRAM, from 7 MB
+  up, and the 16 slots of the expansion ROM BRAM act as a page cache.
+  Pages 0-15 are copied to their slot while the file loads, so cartridges
+  up to 256 KB never miss. A page that is not in the cache stops the Z80
+  for about 0.35 ms while 16 KB are copied from HyperRAM; the slot to
+  reuse is picked in turn, skipping the pages mapped as lower and upper ROM.
+- Pages 16-31 that the cartridge does not have read as pages 0-15.
+- The tape now has 3 MB of HyperRAM instead of 4 MB (still far more than
+  any CPC tape). Tape and cartridge share the core's HyperRAM port through
+  an arbiter.
+- Code: `CORE/vhdl/cpc_cart.vhd` (new: loader, page directory and cache
+  fill), the cache in `cpc_plus.vhd`, and a `plus_wait` input on the
+  submodule's motherboard. New testbench `CORE/sim/tb_cpc_cart.vhd`.
+
 Version 1.5 (build M9101) - not released yet
 --------------------------------------------
 
@@ -75,7 +96,7 @@ what the code does, not what has been verified on a MEGA65.
 
 ### Tape (Milestone 7)
 
-- `Tape:` loads a `.CDT`/`.TZX` (up to 4 MB) into HyperRAM. MiSTer's
+- `Tape:` loads a `.CDT`/`.TZX` (up to 4 MB; 3 MB from M9102) into HyperRAM. MiSTer's
   `tzxplayer` plays it into the PPI, driven by the CPC's own motor relay.
   `|TAPE` then `RUN"` loads it.
 - `Tape sound` (on by default) mixes the tape signal into the audio.

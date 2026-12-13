@@ -19,8 +19,12 @@
 --        Las dos se apagan con los bits 2 y 3 del MRER del Gate Array (100xxxxx), igual que en
 --        un CPC normal. El Gate Array ya no ve las escrituras 101xxxxx con el ASIC desbloqueado
 --        (PLUS_UNLOCKED en ga40010.sv).
---      La BRAM solo guarda 16 paginas (256 KB): las paginas 16..31 se reflejan en las 0..15, como
---      en un cartucho real que no conecta esas lineas de direccion.
+--      Cache de paginas (decision de Dani, cartuchos de hasta 512 KB): el cartucho entero esta en
+--      la HyperRAM (cpc_cart.vhd) y la BRAM de la ROM alta guarda 16 paginas. La tabla de aqui dice
+--      en que hueco esta cada pagina. Al cargar, la pagina n (0..15) esta en el hueco n. Si el
+--      Z80 lee de una pagina que no esta, se le para (wait_o) mientras cpc_cart la copia a un
+--      hueco (por turnos, sin tocar los de la ROM baja y alta en uso). Una pagina 16..31 que el
+--      cartucho no trae se refleja en la 0..15, como en un cartucho real sin esas lineas.
 --
 --   3. Pagina del ASIC (&4000-&7FFF con RMR2 posicion 11). En la fase 1 solo existe la paleta,
 --      &6400-&643F (32 entradas: plumas 0..15, borde 16 y plumas de sprites 17..31). Cada entrada
@@ -63,7 +67,13 @@ entity cpc_plus is
 
       unlocked_o     : out std_logic;                       -- al Gate Array (PLUS_UNLOCKED)
       cart_rd_o      : out std_logic;                       -- esta lectura es del cartucho
-      cart_page_o    : out std_logic_vector(3 downto 0);    -- pagina del cartucho (BRAM)
+      cart_page_o    : out std_logic_vector(3 downto 0);    -- hueco de la cache (banco de la BRAM)
+      wait_o         : out std_logic;                       -- pagina fuera de la cache: Z80 en WAIT
+      pages_i        : in  std_logic_vector(31 downto 0);   -- paginas que trae el cartucho
+      fill_tgl_o     : out std_logic;                       -- cambia = copiar fill_page_o a fill_slot_o
+      fill_page_o    : out std_logic_vector(4 downto 0);
+      fill_slot_o    : out std_logic_vector(3 downto 0);
+      fill_done_i    : in  std_logic;                       -- pulso: copia terminada
       asic_sel_o     : out std_logic;                       -- el acceso es a la pagina del ASIC
       asic_q_o       : out std_logic_vector(7 downto 0);    -- lo que lee el Z80 de ella
 
@@ -110,6 +120,45 @@ architecture synthesis of cpc_plus is
    signal pal_idx      : natural range 0 to 31;
 
    signal rgb          : std_logic_vector(11 downto 0) := (others => '0');
+
+   -- Cache de paginas
+   type t_slot_of is array (0 to 31) of unsigned(3 downto 0);
+   type t_page_of is array (0 to 15) of unsigned(4 downto 0);
+   function init_slot_of return t_slot_of is
+      variable r : t_slot_of;
+   begin
+      for p in 0 to 31 loop r(p) := to_unsigned(p mod 16, 4); end loop;
+      return r;
+   end function;
+   function init_page_of return t_page_of is
+      variable r : t_page_of;
+   begin
+      for k in 0 to 15 loop r(k) := to_unsigned(k, 5); end loop;
+      return r;
+   end function;
+   signal slot_of      : t_slot_of := init_slot_of;   -- pagina n en el hueco n
+   signal page_of      : t_page_of := init_page_of;
+   signal resident     : std_logic_vector(31 downto 0) := x"0000FFFF";
+   signal req_page     : unsigned(4 downto 0);
+   signal eff_page     : unsigned(4 downto 0);
+   signal low_eff      : unsigned(4 downto 0);
+   signal high_eff     : unsigned(4 downto 0);
+   signal cart_hit     : std_logic;   -- la lectura es del cartucho (este o no en la cache)
+   signal miss         : std_logic;
+   signal filling      : std_logic := '0';
+   signal fill_tgl     : std_logic := '0';
+   signal fill_page    : unsigned(4 downto 0) := (others => '0');
+   signal fill_slot    : unsigned(3 downto 0) := (others => '0');
+   signal rr           : unsigned(3 downto 0) := (others => '0');
+
+   -- La pagina que de verdad se lee: 16..31 que no estan en el cartucho se reflejan en 0..15
+   function mirror(p : unsigned(4 downto 0); pages : std_logic_vector(31 downto 0)) return unsigned is
+   begin
+      if p(4) = '1' and pages(to_integer(p)) = '0' then
+         return '0' & p(3 downto 0);
+      end if;
+      return p;
+   end function mirror;
    signal reset_n_r    : std_logic := '0';
 
 begin
@@ -225,29 +274,79 @@ begin
                 "00011"            when romsel = x"07" else
                 "00001";
 
+   -- Pagina pedida: la de la ROM alta en &C000-&FFFF, la de la ROM baja en el resto (la BRAM
+   -- necesita la direccion tambien fuera del ciclo de lectura: su dato sale un ciclo despues).
+   req_page <= unsigned(high_page) when cpu_addr_i(15 downto 14) = "11" else "00" & unsigned(rmr2(2 downto 0));
+   eff_page <= mirror(req_page, pages_i);
+   low_eff  <= mirror("00" & unsigned(rmr2(2 downto 0)), pages_i);
+   high_eff <= mirror(unsigned(high_page), pages_i);
+
    p_decode : process (all)
    begin
-      cart_rd_o   <= '0';
-      cart_page_o <= (others => '0');
+      cart_hit <= '0';
       if plus_i = '1' and mem_rd_i = '1' and asic_sel = '0' then
          if cpu_addr_i(15 downto 14) = "11" and hrom_off = '0' then
-            cart_rd_o   <= '1';
-            cart_page_o <= high_page(3 downto 0);
+            cart_hit <= '1';
          elsif cpu_addr_i(15 downto 14) = low_loc and lrom_off = '0' then
-            cart_rd_o   <= '1';
-            cart_page_o <= '0' & rmr2(2 downto 0);
-         end if;
-      end if;
-      -- La BRAM necesita la pagina tambien fuera del ciclo de lectura (su dato sale un ciclo
-      -- despues de la direccion): se da siempre la de la zona a la que apunta el Z80.
-      if plus_i = '1' and mem_rd_i = '0' then
-         if cpu_addr_i(15 downto 14) = "11" then
-            cart_page_o <= high_page(3 downto 0);
-         else
-            cart_page_o <= '0' & rmr2(2 downto 0);
+            cart_hit <= '1';
          end if;
       end if;
    end process p_decode;
+
+   cart_rd_o   <= cart_hit;
+   cart_page_o <= std_logic_vector(slot_of(to_integer(eff_page)));
+   miss        <= cart_hit and not resident(to_integer(eff_page));
+   wait_o      <= miss;
+
+   ----------------------------------------------------------------------------------------------
+   -- Cache: una copia cada vez. El hueco se elige por turnos, saltando los que tienen la pagina
+   -- de la ROM baja o de la alta en uso (si no, una rutina que salta entre las dos se pisaria).
+   ----------------------------------------------------------------------------------------------
+
+   p_cache : process (clk_i)
+      variable v_slot : unsigned(3 downto 0);
+      variable v_prot_lo, v_prot_hi : unsigned(3 downto 0);
+      variable v_lo_ok, v_hi_ok : boolean;
+   begin
+      if rising_edge(clk_i) then
+         if plus_i = '0' then
+            -- Sin cartucho (o mientras se carga): la pagina n en el hueco n
+            slot_of  <= init_slot_of;
+            page_of  <= init_page_of;
+            resident <= x"0000FFFF";
+            filling  <= '0';
+            rr       <= (others => '0');
+         elsif filling = '0' then
+            if miss = '1' then
+               v_prot_lo := slot_of(to_integer(low_eff));
+               v_prot_hi := slot_of(to_integer(high_eff));
+               v_lo_ok   := resident(to_integer(low_eff)) = '1';
+               v_hi_ok   := resident(to_integer(high_eff)) = '1';
+               v_slot    := rr;
+               for t in 0 to 2 loop
+                  if (v_lo_ok and v_slot = v_prot_lo) or (v_hi_ok and v_slot = v_prot_hi) then
+                     v_slot := v_slot + 1;
+                  end if;
+               end loop;
+               resident(to_integer(page_of(to_integer(v_slot)))) <= '0';   -- el que sale
+               fill_page <= eff_page;
+               fill_slot <= v_slot;
+               fill_tgl  <= not fill_tgl;
+               filling   <= '1';
+            end if;
+         elsif fill_done_i = '1' then
+            slot_of(to_integer(fill_page)) <= fill_slot;
+            page_of(to_integer(fill_slot)) <= fill_page;
+            resident(to_integer(fill_page)) <= '1';
+            rr      <= fill_slot + 1;
+            filling <= '0';
+         end if;
+      end if;
+   end process p_cache;
+
+   fill_tgl_o  <= fill_tgl;
+   fill_page_o <= std_logic_vector(fill_page);
+   fill_slot_o <= std_logic_vector(fill_slot);
 
    p_asic_read : process (all)
    begin

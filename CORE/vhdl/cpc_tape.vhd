@@ -18,8 +18,8 @@
 --   Core   (64 MHz): tzxplayer. Cada vez que pide un byte se cruza la direccion a la HyperRAM con
 --          un xpm_cdc_handshake, se lee la palabra y el byte vuelve por otro.
 --
--- La cinta vive en la mitad alta de la HyperRAM (C_HMAP_TAPE en globals.vhd: 4 MB a partir de
--- 4 MB); la mitad baja es del framework (el escalador de HDMI).
+-- La cinta vive en la mitad alta de la HyperRAM (C_HMAP_TAPE en globals.vhd: 3 MB a partir de
+-- 4 MB; desde v1.5 el ultimo MB es del cartucho); la mitad baja es del framework (el escalador de HDMI).
 --
 -- Rebobinado: al cargar una cinta nueva y en cada reset del CPC. La cinta NO se expulsa con el
 -- reset (Amstrad.sv si lo hace); solo vuelve al principio.
@@ -88,10 +88,10 @@ architecture synthesis of cpc_tape is
    constant C_RESP_READY     : std_logic_vector(3 downto 0) := "0010";
    constant C_RESP_ERROR     : std_logic_vector(3 downto 0) := "0011";
 
-   constant C_MAX_SIZE       : natural := 4 * 1024 * 1024;     -- 4 MB de HyperRAM para la cinta
+   constant C_MAX_SIZE       : natural := 3 * 1024 * 1024;     -- 3 MB (v1.5: el ultimo MB es del cartucho)
    constant C_SIGNATURE      : string  := "ZXTape!";
    constant C_ERR_NOT_TAPE   : string  := "Not a CDT/TZX tape";
-   constant C_ERR_TOO_BIG    : string  := "Tape larger than 4 MB";
+   constant C_ERR_TOO_BIG    : string  := "Tape larger than 3 MB";
 
    ----------------------------------------------------------------------------------------------
    -- QNICE

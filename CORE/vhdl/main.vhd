@@ -61,6 +61,22 @@ entity main is
       tape_sound_i            : in  std_logic;   -- opcion del menu: oir la carga
       tape_motor_o            : out std_logic;
 
+      -- CPC4MEGA65 (v1.5, M9): cartucho .CPR. El cargador (cpc_cart.vhd) vive en mega65.vhd
+      -- porque el cartucho entero va a la HyperRAM; aqui entra lo que escribe en la BRAM de los
+      -- bancos (dominio QNICE) y el interfaz de la cache de paginas (dominio core).
+      qnice_cart_we_i         : in  std_logic;
+      qnice_cart_addr_i       : in  std_logic_vector(17 downto 0);
+      qnice_cart_data_i       : in  std_logic_vector(7 downto 0);
+      qnice_cart_begin_i      : in  std_logic;
+      qnice_cart_unload_i     : in  std_logic;
+      qnice_cart_loading_i    : in  std_logic;
+      qnice_cart_plus_i       : in  std_logic;
+      cart_pages_i            : in  std_logic_vector(31 downto 0);
+      cart_fill_tgl_o         : out std_logic;
+      cart_fill_page_o        : out std_logic_vector(4 downto 0);
+      cart_fill_slot_o        : out std_logic_vector(3 downto 0);
+      cart_fill_done_i        : in  std_logic;
+
       -- CPC4MEGA65 (v1.5, M8): modelo elegido en el menu: 00 6128, 01 664, 10 464, 11 464+DDI-1
       model_i                 : in  std_logic_vector(1 downto 0);
 
@@ -296,6 +312,7 @@ signal plus_mode        : std_logic;                       -- hay cartucho .CPR:
 signal plus_unlocked    : std_logic;
 signal plus_cart_rd     : std_logic;
 signal plus_cart_page   : std_logic_vector(3 downto 0);
+signal plus_wait              : std_logic;
 signal plus_asic_sel    : std_logic;
 signal plus_asic_q      : std_logic_vector(7 downto 0);
 signal plus_red         : std_logic_vector(7 downto 0);
@@ -608,7 +625,15 @@ begin
          upper_q_o    => rom_upper_q,
          rom_map_o    => rom_map_16,
          loading_o    => rom_loading,
-         plus_o       => plus_mode
+         plus_o       => plus_mode,
+
+         cart_we_i      => qnice_cart_we_i,
+         cart_addr_i    => qnice_cart_addr_i,
+         cart_data_i    => qnice_cart_data_i,
+         cart_begin_i   => qnice_cart_begin_i,
+         cart_unload_i  => qnice_cart_unload_i,
+         cart_loading_i => qnice_cart_loading_i,
+         cart_plus_i    => qnice_cart_plus_i
       ); -- i_cpc_roms
 
    -- v1.5 (M9): con cartucho, el banco de la BRAM de la ROM alta es la pagina del cartucho
@@ -629,6 +654,12 @@ begin
          unlocked_o   => plus_unlocked,
          cart_rd_o    => plus_cart_rd,
          cart_page_o  => plus_cart_page,
+         wait_o       => plus_wait,
+         pages_i      => cart_pages_i,
+         fill_tgl_o   => cart_fill_tgl_o,
+         fill_page_o  => cart_fill_page_o,
+         fill_slot_o  => cart_fill_slot_o,
+         fill_done_i  => cart_fill_done_i,
          asic_sel_o   => plus_asic_sel,
          asic_q_o     => plus_asic_q,
          ce_pix_i     => cen_16,
@@ -1105,7 +1136,8 @@ begin
          nmi              => '0',
          cursor           => open,
 
-         plus_mode        => plus_mode,         -- v1.5 (M9), ver cpc_plus.vhd
+         plus_mode        => plus_mode,
+         plus_wait        => plus_wait,         -- v1.5 (M9): fallo de la cache del cartucho         -- v1.5 (M9), ver cpc_plus.vhd
          plus_unlocked    => plus_unlocked,
          ga_pen           => mb_pen
       ); -- i_amstrad_motherboard

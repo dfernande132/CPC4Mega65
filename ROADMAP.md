@@ -70,10 +70,12 @@ file.
   the disk path of Milestones 2-5 stays as it is. Its licence has to be
   confirmed first. In phases:
   1. `.CPR` cartridge, Plus MMU, ASIC unlock and the 12-bit palette. Done
-     when the 6128+ boots its cartridge menu. Decided with Dani: the
-     cartridge (up to 256 KB) shares the expansion ROM BRAM instead of
-     HyperRAM, which the HDMI scaler shares and cannot serve the Z80 in
-     real time. Build M9101, waiting for the hardware test.
+     when the 6128+ boots its cartridge menu. Decided with Dani: cartridges
+     up to 512 KB. The file lives in HyperRAM and the expansion ROM BRAM
+     is a 16-page cache (HyperRAM is shared with the HDMI scaler and cannot
+     serve the Z80 in real time, so a missing page pauses the Z80 while it
+     is copied). Builds M9101 (256 KB) and M9102 (512 KB), waiting for the
+     hardware test.
   2. ASIC video: hardware sprites, soft scroll, split screen and
      programmable interrupts.
   3. DMA sound.

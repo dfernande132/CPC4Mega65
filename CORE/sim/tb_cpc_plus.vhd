@@ -21,7 +21,9 @@ begin
    dut : entity work.cpc_plus port map (
       clk_i => clk, reset_i => reset, plus_i => plus, cpu_addr_i => addr, cpu_dout_i => dout,
       iorq_i => iorq, wr_i => wr, mem_rd_i => mrd, mem_wr_i => mwr, unlocked_o => unl,
-      cart_rd_o => crd, cart_page_o => page, asic_sel_o => asel, asic_q_o => aq,
+      cart_rd_o => crd, cart_page_o => page, wait_o => open, pages_i => x"0000FFFF",
+      fill_tgl_o => open, fill_page_o => open, fill_slot_o => open, fill_done_i => '0',
+      asic_sel_o => asel, asic_q_o => aq,
       ce_pix_i => ce, pen_i => pen, red_o => r, green_o => g, blue_o => b);
    p : process
       procedure clks(n : natural) is begin for i in 1 to n loop wait until rising_edge(clk); end loop; end;

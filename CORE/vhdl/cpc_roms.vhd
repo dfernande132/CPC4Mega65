@@ -60,15 +60,13 @@
 --      amsdos.rom para todos (el 664 traia la 0.5 y el 6128 la 0.7; el software no lo nota y
 --      asi no se gastan 4 RAMB36 mas).
 --
---   7. Cartucho del CPC+ (v1.5, M9). La ranura 21 (C_DEV_CPC_CART) recibe un fichero .CPR
---      (RIFF "AMS!" con bloques "cb00".."cb31" de hasta 16 KB) y lo desmonta al vuelo segun van
---      llegando los bytes: la pagina NN va al banco NN de la BRAM de 256 KB de la ROM alta
---      (decision de Dani: sin BRAM nueva, maximo 256 KB = paginas 0..15). Mientras el cartucho
---      esta cargado plus_o = '1' y main.vhd hace del CPC un 6128+ (cpc_plus.vhd): la ROM baja
---      y la alta salen de las paginas del cartucho (rom_bank_i trae la pagina, sin pasar por las
---      copias de serie). Cargar un cartucho machaca los bancos 0..15: las ROMs 1..15 que hubiera
---      se pierden hasta el proximo arranque, y BASIC y AMSDOS vuelven a su copia de serie.
---      Espacio sobre la linea del cartucho lo descarga y el CPC vuelve a ser el modelo del menu.
+--   7. Cartucho del CPC+ (v1.5, M9). El cartucho lo carga cpc_cart.vhd (entero a la HyperRAM)
+--      y usa la BRAM de 256 KB de la ROM alta como cache de 16 paginas: la escribe por el puerto
+--      cart_* (dominio QNICE). Mientras hay cartucho plus_o = '1' y main.vhd hace del CPC un
+--      6128+ (cpc_plus.vhd): la ROM baja y la alta salen de la cache (rom_bank_i trae el hueco,
+--      sin pasar por las copias de serie). Cargar un cartucho machaca los bancos 0..15 (decision
+--      de Dani): las ROMs 1..15 que hubiera se pierden hasta el proximo arranque, y BASIC y
+--      AMSDOS vuelven a su copia de serie. Espacio sobre la linea del cartucho lo descarga.
 --
 -- Dominios: todo lo de QNICE va en flanco de BAJADA (contrato S73 de la Porting Guide, igual que
 -- el puerto B de las BRAMs). rom_map y loading cruzan al dominio del core con xpm_cdc.
@@ -103,7 +101,16 @@ entity cpc_roms is
       upper_q_o         : out std_logic_vector(7 downto 0);
       rom_map_o         : out std_logic_vector(15 downto 0);   -- bancos que existen
       loading_o         : out std_logic;                       -- '1' = carga manual en marcha: CPC en reset
-      plus_o            : out std_logic                        -- v1.5 (M9): hay un cartucho .CPR cargado
+      plus_o            : out std_logic;                       -- v1.5 (M9): hay un cartucho .CPR cargado
+
+      -- v1.5 (M9): cpc_cart.vhd (dominio QNICE)
+      cart_we_i         : in  std_logic;
+      cart_addr_i       : in  std_logic_vector(17 downto 0);   -- hueco & desplazamiento
+      cart_data_i       : in  std_logic_vector(7 downto 0);
+      cart_begin_i      : in  std_logic;                       -- empieza una carga
+      cart_unload_i     : in  std_logic;                       -- se descarga un cartucho bueno
+      cart_loading_i    : in  std_logic;                       -- carga en marcha
+      cart_plus_i       : in  std_logic                        -- hay cartucho bueno
    );
 end entity cpc_roms;
 
@@ -113,7 +120,6 @@ architecture synthesis of cpc_roms is
    constant C_SLOT_OS        : natural := 16;
    constant C_SLOT_M_FIRST   : natural := 17;   -- v1.5: 17 OS464, 18 BASIC464, 19 OS664, 20 BASIC664
    constant C_ALL_SLOTS      : natural := 21;
-   constant C_SLOT_CART      : natural := 21;   -- v1.5 (M9): cartucho .CPR (punto 7)
 
    -- Protocolo CSR de M2M (M2M/rom/sysdef.asm, CRTROM_CSR_*; mismos valores que qnice_csr.vhd)
    constant C_CSR_WINDOW     : std_logic_vector(15 downto 0) := x"FFFF";
@@ -137,8 +143,6 @@ architecture synthesis of cpc_roms is
    constant C_MAX_FILE       : natural := C_ROM_SIZE + C_HDR_SIZE;   -- 16.512
 
    constant C_ERR_TOO_BIG    : string := "ROM larger than 16 KB";
-   constant C_ERR_CPR_FMT    : string := "Not a CPR cartridge";
-   constant C_ERR_CPR_BIG    : string := "Cartridge larger than 256 KB";
 
    type t_status_array is array (0 to C_SLOTS - 1) of std_logic_vector(3 downto 0);
    signal status             : t_status_array := (others => C_REQ_IDLE);
@@ -200,36 +204,10 @@ architecture synthesis of cpc_roms is
    signal dflt_b0_sel_q      : std_logic_vector(7 downto 0);
 
    -- Cartucho (punto 7)
-   type t_cpr_state is (ST_HDR, ST_ID, ST_LEN, ST_DATA, ST_PAD);
-   signal cart_status        : std_logic_vector(3 downto 0) := C_REQ_IDLE;
-   signal cart_active        : std_logic := '0';                         -- cartucho bueno cargado
-   signal cart_err           : std_logic_vector(1 downto 0) := "00";     -- 01 formato, 10 tamano
-   signal cart_sel           : std_logic;
-   signal cart_wr            : std_logic;                                -- byte de datos en orden
-   signal cart_pos           : unsigned(18 downto 0);                    -- posicion del byte (512 KB)
-   signal cpr_next           : unsigned(18 downto 0) := (others => '0'); -- siguiente byte esperado
-   signal cpr_state          : t_cpr_state := ST_HDR;
-   signal cpr_k              : unsigned(1 downto 0) := "00";             -- byte dentro de id/len
-   signal cpr_id0            : std_logic_vector(7 downto 0) := (others => '0');
-   signal cpr_id1            : std_logic_vector(7 downto 0) := (others => '0');
-   signal cpr_id2            : std_logic_vector(7 downto 0) := (others => '0');
-   signal cpr_len            : unsigned(23 downto 0) := (others => '0');
-   signal cpr_left           : unsigned(23 downto 0) := (others => '0');
-   signal cpr_odd            : std_logic := '0';
-   signal cpr_dofs           : unsigned(14 downto 0) := (others => '0');
-   signal cpr_page           : unsigned(4 downto 0) := (others => '0');
-   signal cpr_page_ok        : std_logic := '0';                         -- el bloque es "cbNN" valido
-   signal cpr_pages          : natural range 0 to 32 := 0;               -- bloques de pagina vistos
-   signal cart_we            : std_logic;
    signal upper_b_addr       : std_logic_vector(17 downto 0);
    signal upper_b_data       : std_logic_vector(7 downto 0);
    signal upper_b_wen        : std_logic;
    signal main_plus          : std_logic;
-
-   pure function is_digit(c : std_logic_vector(7 downto 0)) return boolean is
-   begin
-      return unsigned(c) >= 16#30# and unsigned(c) <= 16#39#;
-   end function is_digit;
 
    pure function str2data(str : string; index : integer) return std_logic_vector is
    begin
@@ -248,23 +226,11 @@ begin
    offset   <= unsigned(qnice_addr_i(14 downto 0));
    data_wr  <= qnice_sel_i and qnice_ce_i and qnice_we_i and is_data;
 
-   -- v1.5 (M9): el cartucho direcciona hasta 512 KB (19 bits); la ventana del CSR (0xFFFF) cae
-   -- muy por encima, en los bits altos.
-   cart_sel <= '1' when slot = C_SLOT_CART else '0';
-   cart_pos <= unsigned(qnice_addr_i(18 downto 0));
-   cart_wr  <= '1' when qnice_sel_i = '1' and qnice_ce_i = '1' and qnice_we_i = '1' and cart_sel = '1' and
-                        unsigned(qnice_addr_i(27 downto 19)) = 0 and cart_pos = cpr_next and
-                        cart_status = C_REQ_LDNG
-               else '0';
-   cart_we  <= '1' when cart_wr = '1' and cpr_state = ST_DATA and cpr_page_ok = '1' and
-                        cpr_page(4) = '0' and cpr_dofs(14) = '0'
-               else '0';
-
-   -- Puerto B de la BRAM de la ROM alta: o una ROM suelta o una pagina del cartucho
-   upper_b_addr <= std_logic_vector(cpr_page(3 downto 0) & cpr_dofs(13 downto 0)) when cart_sel = '1' else
+   -- v1.5 (M9): puerto B de la BRAM de la ROM alta: o una ROM suelta o la cache del cartucho
+   upper_b_addr <= cart_addr_i when cart_we_i = '1' else
                    qnice_slot_i(3 downto 0) & std_logic_vector(eff_offset(13 downto 0));
-   upper_b_data <= qnice_data_i(7 downto 0);
-   upper_b_wen  <= cart_we when cart_sel = '1' else upper_b_we;
+   upper_b_data <= cart_data_i when cart_we_i = '1' else qnice_data_i(7 downto 0);
+   upper_b_wen  <= cart_we_i or upper_b_we;
 
    -- Mientras no se ha decidido (bytes 0..68) se escribe tal cual. Con cabecera, los bytes
    -- 69..127 se descartan y del 128 en adelante van 128 posiciones mas abajo.
@@ -341,134 +307,14 @@ begin
             end if;
          end if;
 
-         -- v1.5 (M9): el .CPR, byte a byte y en orden (cart_wr solo con el byte que toca)
-         if cart_wr = '1' then
-            cpr_next <= cpr_next + 1;
-            case cpr_state is
-               when ST_HDR =>
-                  case to_integer(cart_pos(3 downto 0)) is
-                     when 0  => if qnice_data_i(7 downto 0) /= x"52" then cart_err(0) <= '1'; end if;  -- R
-                     when 1  => if qnice_data_i(7 downto 0) /= x"49" then cart_err(0) <= '1'; end if;  -- I
-                     when 2  => if qnice_data_i(7 downto 0) /= x"46" then cart_err(0) <= '1'; end if;  -- F
-                     when 3  => if qnice_data_i(7 downto 0) /= x"46" then cart_err(0) <= '1'; end if;  -- F
-                     when 8  => if qnice_data_i(7 downto 0) /= x"41" then cart_err(0) <= '1'; end if;  -- A
-                     when 9  => if qnice_data_i(7 downto 0) /= x"4D" then cart_err(0) <= '1'; end if;  -- M
-                     when 10 => if qnice_data_i(7 downto 0) /= x"53" then cart_err(0) <= '1'; end if;  -- S
-                     when 11 =>
-                        if qnice_data_i(7 downto 0) /= x"21" then cart_err(0) <= '1'; end if;           -- !
-                        cpr_state <= ST_ID;
-                        cpr_k     <= "00";
-                     when others => null;
-                  end case;
-
-               when ST_ID =>
-                  cpr_k <= cpr_k + 1;
-                  case cpr_k is
-                     when "00"   => cpr_id0 <= qnice_data_i(7 downto 0);
-                     when "01"   => cpr_id1 <= qnice_data_i(7 downto 0);
-                     when "10"   => cpr_id2 <= qnice_data_i(7 downto 0);
-                     when others =>
-                        -- "cbNN": pagina NN (00..31)
-                        cpr_page_ok <= '0';
-                        if cpr_id0 = x"63" and cpr_id1 = x"62" and is_digit(cpr_id2) and
-                           is_digit(qnice_data_i(7 downto 0)) then
-                           cpr_page <= resize(unsigned(cpr_id2(3 downto 0)) * 10 +
-                                              unsigned(qnice_data_i(3 downto 0)), 5);
-                           if unsigned(cpr_id2(3 downto 0)) * 10 + unsigned(qnice_data_i(3 downto 0)) < 32 then
-                              cpr_page_ok <= '1';
-                           end if;
-                        end if;
-                        cpr_state <= ST_LEN;
-                  end case;
-
-               when ST_LEN =>
-                  cpr_k <= cpr_k + 1;
-                  case cpr_k is
-                     when "00"   => cpr_len(7 downto 0)   <= unsigned(qnice_data_i(7 downto 0));
-                     when "01"   => cpr_len(15 downto 8)  <= unsigned(qnice_data_i(7 downto 0));
-                     when "10"   => cpr_len(23 downto 16) <= unsigned(qnice_data_i(7 downto 0));
-                     when others =>
-                        -- (el byte alto de la longitud se ignora: ningun bloque pasa de 16 MB)
-                        cpr_dofs <= (others => '0');
-                        cpr_left <= cpr_len;
-                        cpr_odd  <= cpr_len(0);
-                        if cpr_len = 0 then
-                           cpr_state <= ST_ID;
-                        else
-                           cpr_state <= ST_DATA;
-                           if cpr_page_ok = '1' then
-                              if cpr_pages < 32 then
-                                 cpr_pages <= cpr_pages + 1;
-                              end if;
-                              if cpr_page(4) = '1' then
-                                 cart_err(1) <= '1';   -- pagina 16..31: no cabe en 256 KB
-                              end if;
-                           end if;
-                        end if;
-                  end case;
-
-               when ST_DATA =>
-                  if cpr_dofs(14) = '0' then
-                     cpr_dofs <= cpr_dofs + 1;
-                  end if;
-                  cpr_left <= cpr_left - 1;
-                  if cpr_left = 1 then
-                     cpr_k <= "00";
-                     if cpr_odd = '1' then
-                        cpr_state <= ST_PAD;    -- RIFF: los bloques impares llevan un byte de relleno
-                     else
-                        cpr_state <= ST_ID;
-                     end if;
-                  end if;
-
-               when ST_PAD =>
-                  cpr_k     <= "00";
-                  cpr_state <= ST_ID;
-            end case;
+         -- v1.5 (M9): cartucho (cpc_cart.vhd)
+         if cart_begin_i = '1' then
+            present(15 downto 0) <= (others => '0');
+            too_big(15 downto 0) <= (others => '0');
+            use_dflt(2 downto 1) <= "11";   -- BASIC y AMSDOS de serie al descargar
          end if;
-
-         -- v1.5 (M9): CSR del cartucho
-         if qnice_sel_i = '1' and qnice_ce_i = '1' and qnice_we_i = '1' and is_csr = '1' and slot = C_SLOT_CART then
-            case qnice_addr_i(11 downto 0) is
-               when C_CSR_STATUS =>
-                  cart_status <= qnice_data_i(3 downto 0);
-                  if qnice_data_i(3 downto 0) = C_REQ_LDNG then
-                     -- Empieza un cartucho: los bancos 0..15 se van a machacar
-                     cart_active <= '0';
-                     cart_err    <= "00";
-                     cpr_next    <= (others => '0');
-                     cpr_state   <= ST_HDR;
-                     cpr_k       <= "00";
-                     cpr_page_ok <= '0';
-                     cpr_pages   <= 0;
-                     present(15 downto 0) <= (others => '0');
-                     too_big(15 downto 0) <= (others => '0');
-                     use_dflt(2 downto 1) <= "11";   -- BASIC y AMSDOS de serie al descargar
-                  elsif qnice_data_i(3 downto 0) = C_REQ_OK then
-                     if cart_err = "00" and cpr_state /= ST_HDR and cpr_pages /= 0 then
-                        cart_active <= '1';
-                     else
-                        cart_active <= '0';
-                        if cart_err = "00" then
-                           cart_err <= "01";
-                        end if;
-                     end if;
-                  else                         -- ERR o IDLE (descargar)
-                     if cart_active = '1' then
-                        unload_cnt <= (others => '1');
-                     end if;
-                     cart_active <= '0';
-                     if qnice_data_i(3 downto 0) = C_REQ_IDLE then
-                        cart_err <= "00";
-                     end if;
-                  end if;
-               when C_CSR_FS_LO =>
-                  file_size(15 downto 0)  <= unsigned(qnice_data_i);
-               when C_CSR_FS_HI =>
-                  file_size(22 downto 16) <= unsigned(qnice_data_i(6 downto 0));
-               when others =>
-                  null;
-            end case;
+         if cart_unload_i = '1' then
+            unload_cnt <= (others => '1');
          end if;
 
          -- CSR
@@ -511,9 +357,6 @@ begin
             too_big    <= (others => '0');
             use_dflt   <= (others => '1');
             unload_cnt <= (others => '0');
-            cart_status <= C_REQ_IDLE;
-            cart_active <= '0';
-            cart_err    <= "00";
             -- present NO se borra: las ROMs cargadas siguen ahi aunque QNICE se reinicie
          end if;
       end if;
@@ -524,34 +367,7 @@ begin
    begin
       qnice_data_o <= x"0000";
       idx := to_integer(unsigned(qnice_addr_i(11 downto 0)));
-      if slot = C_SLOT_CART then
-         if is_csr = '1' then
-            case qnice_addr_i(11 downto 0) is
-               when C_CSR_STATUS  => qnice_data_o <= x"000" & cart_status;
-               when C_CSR_FS_LO   => qnice_data_o <= std_logic_vector(file_size(15 downto 0));
-               when C_CSR_FS_HI   => qnice_data_o <= "000000000" & std_logic_vector(file_size(22 downto 16));
-               when C_CSR_PARSEST =>
-                  if cart_status = C_REQ_OK then
-                     if cart_active = '1' then
-                        qnice_data_o <= x"000" & C_RESP_READY;
-                     else
-                        qnice_data_o <= x"000" & C_RESP_ERROR;
-                     end if;
-                  else
-                     qnice_data_o <= x"000" & C_RESP_IDLE;
-                  end if;
-               when C_CSR_PARSEE1 => qnice_data_o <= x"000" & "00" & cart_err;
-               when others =>
-                  if idx >= 16#100# and idx < 16#100# + 32 then
-                     if cart_err(1) = '1' then
-                        qnice_data_o <= str2data(C_ERR_CPR_BIG, idx - 16#100#);
-                     else
-                        qnice_data_o <= str2data(C_ERR_CPR_FMT, idx - 16#100#);
-                     end if;
-                  end if;
-            end case;
-         end if;
-      elsif slot < C_SLOTS then
+      if slot < C_SLOTS then
          if is_csr = '1' then
             case qnice_addr_i(11 downto 0) is
                when C_CSR_STATUS  => qnice_data_o <= x"000" & status(slot);
@@ -589,7 +405,7 @@ begin
                              status(10) = C_REQ_LDNG or status(11) = C_REQ_LDNG or
                              status(12) = C_REQ_LDNG or status(13) = C_REQ_LDNG or
                              status(14) = C_REQ_LDNG or status(15) = C_REQ_LDNG or
-                             status(16) = C_REQ_LDNG or cart_status = C_REQ_LDNG or unload_cnt /= 0
+                             status(16) = C_REQ_LDNG or cart_loading_i = '1' or unload_cnt /= 0
                     else '0';
 
    ----------------------------------------------------------------------------------------------
@@ -739,7 +555,7 @@ begin
          src_in(16)             => qnice_loading,
          src_in(19 downto 17)   => use_dflt,
          src_in(23 downto 20)   => m_present,
-         src_in(24)             => cart_active,
+         src_in(24)             => cart_plus_i,
          dest_clk               => clk_main_i,
          dest_out(15 downto 0)  => main_rom_map,
          dest_out(16)           => loading_o,
