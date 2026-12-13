@@ -1,5 +1,10 @@
 # CPC4MEGA65 — Plan de porting del Amstrad CPC 6128 a MEGA65 vía MiSTer2MEGA65
 
+> **Nota (2026-12-13): documento histórico.** La numeración de milestones de
+> este plan ya no es la vigente: aquí M5 es cinta/SNA y M6 multi-modelo. La
+> única referencia actual es `ROADMAP.md` (M5 = disquetera en tiempo real,
+> M6 = varias ROMs, M7 = cinta y SNA, M8 = 464/664, M9 = CPC+/GX4000).
+
 Este documento es el dossier técnico del port, en el mismo espíritu que
 `.research/PORTING-PLAN.md` en QL4M65: anatomía del core original, decisiones
 de arquitectura, y milestones con criterio de éxito verificable. El log

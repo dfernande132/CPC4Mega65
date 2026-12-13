@@ -248,7 +248,7 @@ architecture synthesis of main is
 -- divide por quien necesita alcanzarla, no por como estaba organizada en el original):
 --
 --   - RAM (128KB, CPC6128 sin ampliar): privada al core, SIN puerto QNICE (nada la escribe
---     desde fuera hasta M5/.SNA). Puerto A = CPU/Amstrad_MMU, puerto B = lectura de video del
+--     desde fuera hasta M7/.SNA). Puerto A = CPU/Amstrad_MMU, puerto B = lectura de video del
 --     CRTC/Gate Array (crtc_vram_addr, ver Amstrad_motherboard.v:191). Razonamiento de timing
 --     completo (regla S75) en PORTING-PLAN.md secciones 4.4 y 4.5.
 --   - ROM (2x16KB: OS/firmware bajo, BASIC banco 0 alto): SI necesita puerto QNICE, se carga
@@ -878,8 +878,8 @@ begin
    --   sync_filter = '1'      (fijo en el core original, Amstrad.sv:979)
    --   no_wait     = '0'      (timing de contencion autentico, "CPU timings: Original")
    --   ram64k      = '0'      (modelo CPC6128, Amstrad.sv:1022 - ram64k = model != 0)
-   --   sna_*       = inactivos (snapshot .SNA es Milestone 5)
-   --   tape_in     = '0', tape_out/tape_motor sin conectar (cinta es Milestone 5)
+   --   sna_*       = inactivos (snapshot .SNA es Milestone 7)
+   --   tape_in     = '0', tape_out/tape_motor sin conectar (cinta es Milestone 7)
    --   irq/nmi     = '0'      (ambos vienen de PlayCity en el core original - backlog)
    ----------------------------------------------------------------------------------------------
 
