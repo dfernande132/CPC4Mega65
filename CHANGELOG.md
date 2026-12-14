@@ -1,8 +1,24 @@
 CPC4MEGA65 Changelog
 ====================
 
-Version 1.5 (build M9201) - not released yet
+Version 1.5 (build M9202) - not released yet
 --------------------------------------------
+
+**M9202 fixes the CPC+ interrupts from M9201,** where no game improved and
+Pang got worse.
+
+- DCSR (`&6C0F`) bit 7 now says whether the last interrupt acknowledge was
+  the raster one, and keeps that until the next one (power-on value 1). In
+  M9201 it showed the raster request itself, which the acknowledge had
+  already cleared. Interrupt handlers read it after the acknowledge, so they
+  took every raster interrupt for a DMA one.
+- The programmable raster interrupt now fires at the start of HSYNC, not at
+  its end.
+- Two-button joysticks: an original CPC/CPC+ joystick has button 1 on pin 7,
+  which is +5 V on the MEGA65 (pressing it shorts +5 V to ground). Its
+  button 2 (pin 6) reads as fire 2 (`JOY(0)` = 16), as on a real CPC.
+
+M9201:
 
 **CPC+ sprites, interrupts and DMA sound (Milestone 9, phases 2 and 3),
 and a second joystick button.** Written before synthesis and hardware
@@ -19,9 +35,10 @@ testing: it describes what the code does.
 - DMA sound: the three channels read one instruction per line and write
   the AY registers directly (LOAD, PAUSE, REPEAT/LOOP, INT, STOP).
 - Joystick buttons 2 and 3 on the POTX and POTY lines (pins 9 and 5), for
-  two-button joysticks such as Sega/Atari 7800 pads and the Spectrum Next
-  ones. The idle level is learned at power-on, so a pad that grounds the
-  line and one that pulls it up both work. A mouse or paddle in the port
+  two-button joysticks wired the C64 way (the button connects the POT line
+  to +5 V). The idle level is learned at power-on. A pad that only grounds
+  the line (Sega style) may not be seen, because the POT inputs are
+  analogue. A mouse or paddle in the port
   would give false presses.
 - Analogue joystick inputs (`&6808-&680F`) read as "nothing connected".
 - Build check: synthesis stops if the QNICE firmware ROM comes out empty.

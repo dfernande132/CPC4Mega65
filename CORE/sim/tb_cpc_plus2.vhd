@@ -187,7 +187,7 @@ begin
       report "OK: SSCR";
       poke(16#6804#, 0);
 
-      -- 2. PRI: interrupcion al acabar el HSYNC de la linea VC=2, RC=3 -> PRI = 2*8+3 = 19
+      -- 2. PRI: interrupcion al empezar el HSYNC de la linea VC=2, RC=3 -> PRI = 2*8+3 = 19
       beam_on <= false; clks(100);
       poke(16#6805#, 16#40#);          -- IVR: vector &40, borrado automatico del DMA
       poke(16#6800#, 19);
@@ -200,6 +200,7 @@ begin
       assert ivec = x"46" report "vector raster mal: " & integer'image(to_integer(unsigned(ivec))) severity failure;
       iorq <= '0'; m1 <= '0'; clks(4);
       assert intr = '0' report "el reconocimiento no borra la PRI" severity failure;
+      peek(16#6C0F#, v); assert v >= 128 report "DCSR bit 7 debe seguir a 1 tras reconocer la raster" severity failure;
       row <= "0000011"; hs_t <= '1'; clks(10); hs_t <= '0'; clks(4);
       assert intr = '0' report "PRI en otra linea" severity failure;
       report "OK: PRI e IVR";
@@ -221,6 +222,7 @@ begin
       assert ivec = x"42" report "vector DMA 1 mal: " & integer'image(to_integer(unsigned(ivec))) severity failure;
       iorq <= '0'; m1 <= '0'; clks(4);
       assert intr = '0' report "el reconocimiento no borra la del DMA" severity failure;
+      peek(16#6C0F#, v); assert v < 128 report "DCSR bit 7 debe ir a 0 tras reconocer el DMA" severity failure;
       report "OK: DMA";
 
       report "TB_PLUS2 PASADO";

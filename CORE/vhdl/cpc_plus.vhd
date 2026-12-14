@@ -166,6 +166,7 @@ architecture synthesis of cpc_plus is
    signal ivr          : std_logic_vector(7 downto 0) := x"01";
    signal r_flag       : std_logic := '0';                   -- interrupcion raster programable
    signal hs_d         : std_logic := '0';
+   signal last_raster  : std_logic := '1';                   -- DCSR bit 7: el ultimo INTACK fue raster
    signal intack       : std_logic;
    signal intack_d     : std_logic := '0';
    signal ivec         : std_logic_vector(7 downto 0) := x"FF";
@@ -321,9 +322,11 @@ begin
             end case;
          end if;
 
-         -- Interrupcion raster programable: al acabar el HSYNC de la linea {VC, RC} = PRI
+         -- Interrupcion raster programable: al empezar el HSYNC de la linea {VC, RC} = PRI
+         -- (el core de renaudguerin, verificado en un 6128 Plus real, la dispara al empezar el
+         -- HSYNC que ve el Gate Array, un caracter despues del del CRTC).
          hs_d <= crtc_hs_i;
-         if hs_d = '1' and crtc_hs_i = '0' and pri /= x"00" and crtc_in_adj_i = '0' and
+         if hs_d = '0' and crtc_hs_i = '1' and pri /= x"00" and crtc_in_adj_i = '0' and
             std_logic_vector'(crtc_row_i(5 downto 0) & crtc_ra_i(2 downto 0)) = std_logic_vector'('0' & pri) then
             r_flag <= '1';
          end if;
@@ -332,6 +335,11 @@ begin
          intack_d <= intack;
          dma_clr  <= (others => '0');
          if intack = '1' and intack_d = '0' then
+            -- DCSR bit 7 dice si el ULTIMO reconocimiento fue de la raster (la del ASIC o la
+            -- normal del Gate Array) y se mantiene hasta el siguiente. Los manejadores en IM 1
+            -- leen &6C0F despues del reconocimiento para saber si es raster o DMA: si aqui se
+            -- leyera la peticion en curso (ya borrada) creerian que es DMA. M9201 lo hacia asi.
+            last_raster <= raster_pend;
             if raster_pend = '1' then
                ivec <= ivr(7 downto 3) & "110";
                r_flag <= '0';
@@ -354,6 +362,7 @@ begin
             sscr     <= (others => '0');
             ivr      <= x"01";
             r_flag   <= '0';
+            last_raster <= '1';
             rmr2     <= (others => '0');
             romsel   <= (others => '0');
             lrom_off <= '0';
@@ -529,7 +538,7 @@ begin
             asic_q_o <= x"3F";
          end if;
       elsif off(13 downto 4) = "1011000000" then               -- &6C00-&6C0F DCSR
-         asic_q_o <= raster_pend & dcsr;
+         asic_q_o <= last_raster & dcsr;
       elsif cpu_addr_i(13 downto 6) = "10010000" then
          if cpu_addr_i(0) = '0' then
             asic_q_o <= pal(pal_idx)(7 downto 0);
