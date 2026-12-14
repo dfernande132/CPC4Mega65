@@ -112,6 +112,9 @@ constant C_HMAP_TAPE          : std_logic_vector(15 downto 0) := x"0200";
 -- CPC4MEGA65 (v1.5, M9): desde M9 la cinta se queda en 3 MB (4 a 7 MB) y el ultimo MEGA (7 a 8 MB)
 -- es del cartucho .CPR (cpc_cart.vhd): 0x0380 ventanas de 4 kW = palabra 0x380000.
 constant C_HMAP_CART          : std_logic_vector(15 downto 0) := x"0380";
+-- M9203: los ultimos 256 KB de ese MEGA son del cartucho de sistema del 6128 Plus (el de juego se
+-- queda con 768 KB): 0x03E0 ventanas de 4 kW = palabra 0x3E0000 = 7,75 MB.
+constant C_HMAP_SYSCART       : std_logic_vector(15 downto 0) := x"03E0";
 
 ----------------------------------------------------------------------------------------------------------
 -- CPC4MEGA65: device IDs de QNICE especificos del core
@@ -135,6 +138,8 @@ constant C_DEV_CPC_TAPE          : std_logic_vector(15 downto 0) := x"0108";  --
 -- entero va a la HyperRAM (C_HMAP_CART) y la BRAM de 256 KB de los bancos de ROM alta hace de cache de
 -- 16 paginas (cpc_plus.vhd). Hasta 512 KB (decision de Dani).
 constant C_DEV_CPC_CART          : std_logic_vector(15 downto 0) := x"0109";
+-- M9203: cartucho de sistema del 6128 Plus, cargado al arrancar si existe (modelo "CPC 6128 Plus")
+constant C_DEV_CPC_SYSCART       : std_logic_vector(15 downto 0) := x"010A";
 -- CPC4MEGA65 (v1.4, M6): los 16 bancos de ROM alta, uno por dispositivo, 0x0110 + banco. Los
 -- dispositivos 0x0101 (BASIC) y 0x0105 (AMSDOS) de la v1.2 son ahora los bancos 0 y 7. mega65.vhd
 -- reconoce el rango entero por los 12 bits altos (C_DEV_CPC_ROM_BANK_HI).
@@ -293,6 +298,8 @@ constant CPC_ROM_OS464                 : string := "/cpc4mega65/os464.rom" & END
 constant CPC_ROM_BAS464                : string := "/cpc4mega65/basic464.rom" & ENDSTR;
 constant CPC_ROM_OS664                 : string := "/cpc4mega65/os664.rom" & ENDSTR;
 constant CPC_ROM_BAS664                : string := "/cpc4mega65/basic664.rom" & ENDSTR;
+-- M9203: cartucho de sistema del 6128 Plus (modelo "CPC 6128 Plus"), OPCIONAL
+constant CPC_CART_SYS                  : string := "/cpc4mega65/system_plus.cpr" & ENDSTR;
 
 constant CPC_ROM_OS_START              : std_logic_vector(15 downto 0) := x"0000";
 constant CPC_ROM_B0_START              : std_logic_vector(15 downto 0) :=
@@ -337,8 +344,10 @@ constant CPC_ROM_OS664_START           : std_logic_vector(15 downto 0) :=
    std_logic_vector(to_unsigned(CPC_ROM_LEN_B15 + CPC_ROM_OS464'length + CPC_ROM_BAS464'length, 16));
 constant CPC_ROM_BAS664_START          : std_logic_vector(15 downto 0) :=
    std_logic_vector(to_unsigned(CPC_ROM_LEN_B15 + CPC_ROM_OS464'length + CPC_ROM_BAS464'length + CPC_ROM_OS664'length, 16));
+constant CPC_CART_SYS_START            : std_logic_vector(15 downto 0) :=
+   std_logic_vector(to_unsigned(CPC_ROM_LEN_B15 + CPC_ROM_OS464'length + CPC_ROM_BAS464'length + CPC_ROM_OS664'length + CPC_ROM_BAS664'length, 16));
 
-constant C_CRTROMS_AUTO_NUM      : natural := 21;
+constant C_CRTROMS_AUTO_NUM      : natural := 22;
 constant C_CRTROMS_AUTO_NAMES    : string  :=
    CPC_ROM_OS &
    CPC_ROM_B0 &
@@ -360,7 +369,8 @@ constant C_CRTROMS_AUTO_NAMES    : string  :=
    CPC_ROM_OS464 &
    CPC_ROM_BAS464 &
    CPC_ROM_OS664 &
-   CPC_ROM_BAS664;
+   CPC_ROM_BAS664 &
+   CPC_CART_SYS;
 constant C_CRTROMS_AUTO          : crtrom_buf_array := (
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_OS,   C_CRTROMTYPE_MANDATORY, CPC_ROM_OS_START,
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_B0,   C_CRTROMTYPE_MANDATORY, CPC_ROM_B0_START,
@@ -383,6 +393,7 @@ constant C_CRTROMS_AUTO          : crtrom_buf_array := (
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_BAS464, C_CRTROMTYPE_OPTIONAL, CPC_ROM_BAS464_START,
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_OS664,  C_CRTROMTYPE_OPTIONAL, CPC_ROM_OS664_START,
    C_CRTROMTYPE_DEVICE, C_DEV_CPC_ROM_BAS664, C_CRTROMTYPE_OPTIONAL, CPC_ROM_BAS664_START,
+   C_CRTROMTYPE_DEVICE, C_DEV_CPC_SYSCART,    C_CRTROMTYPE_OPTIONAL, CPC_CART_SYS_START,
    x"EEEE");
 
 ----------------------------------------------------------------------------------------------------------

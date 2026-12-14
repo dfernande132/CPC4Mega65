@@ -99,8 +99,9 @@ constant SCR_WELCOME : string :=
    -- v1.5: M8001 = modelos 464 / 664 / 6128 (Milestone 8). M9101 = CPC 6128+ fase 1 (cartucho).
    -- M9102 = cartuchos de hasta 512 KB (HyperRAM + cache de paginas).
    -- M9201 = sprites, interrupciones, scroll, pantalla partida y DMA del CPC+; boton 2 del joystick.
+   -- M9203 = modelo "CPC 6128 Plus" con el cartucho de sistema cargado al arrancar.
    -- M9202 = DCSR bit 7 = el ultimo reconocimiento fue raster; PRI al empezar el HSYNC.
-   "Status: v1.5 (M9202)\n\n" &
+   "Status: v1.5 (M9203)\n\n" &
 
    "Based on MiSTer-devel/Amstrad_MiSTer\n" &
    "Powered by MiSTer2MEGA65,\n" &
@@ -410,7 +411,7 @@ constant OPTM_ITEMS        : string :=
    " CPC 664\n"             &    -- 14  <- C_MENU_MODEL_664
    " CPC 464\n"             &    -- 15  <- C_MENU_MODEL_464
    " CPC 464+DDI-1\n"       &    -- 16  <- C_MENU_MODEL_464DDI (464 con su disquetera: AMSDOS)
-   "\n"                     &    -- 17
+   " CPC 6128 Plus\n"       &    -- 17  <- C_MENU_MODEL_PLUS (M9203: 6128 + /cpc4mega65/system_plus.cpr)
    " Back to main menu\n"   &    -- 18  submenu modelo: fin
    -- M4032: todo lo de la disquetera fisica pasa a un SUBMENU.
    --
@@ -548,7 +549,7 @@ constant OPTM_GROUPS       : OPTM_GTYPE := ( OPTM_G_TEXT + OPTM_G_HEADLINE,     
                                              OPTM_G_MODEL,                             -- 14 CPC 664
                                              OPTM_G_MODEL,                             -- 15 CPC 464
                                              OPTM_G_MODEL,                             -- 16 CPC 464 + DDI-1
-                                             OPTM_G_LINE,                              -- 17 Line
+                                             OPTM_G_MODEL,                             -- 17 CPC 6128 Plus (M9203)
                                              OPTM_G_CLOSE + OPTM_G_SUBMENU,            -- 18 Model submenu: END
 
                                              OPTM_G_SUBMENU,                           -- 19 Floppy submenu: START

@@ -76,6 +76,7 @@ entity cpc_plus is
       cart_page_o    : out std_logic_vector(3 downto 0);    -- hueco de la cache (banco de la BRAM)
       wait_o         : out std_logic;                       -- pagina fuera de la cache: Z80 en WAIT
       pages_i        : in  std_logic_vector(31 downto 0);   -- paginas que trae el cartucho
+      cold_i         : in  std_logic;                       -- M9203: cartucho de sistema, cache vacia al empezar
       fill_tgl_o     : out std_logic;                       -- cambia = copiar fill_page_o a fill_slot_o
       fill_page_o    : out std_logic_vector(4 downto 0);
       fill_slot_o    : out std_logic_vector(3 downto 0);
@@ -489,7 +490,12 @@ begin
             -- Sin cartucho (o mientras se carga): la pagina n en el hueco n
             slot_of  <= init_slot_of;
             page_of  <= init_page_of;
-            resident <= x"0000FFFF";
+            -- El de juego llega con las paginas 0..15 ya en sus huecos; el de sistema (M9203), no
+            if cold_i = '1' then
+               resident <= (others => '0');
+            else
+               resident <= x"0000FFFF";
+            end if;
             filling  <= '0';
             rr       <= (others => '0');
          elsif filling = '0' then

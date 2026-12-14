@@ -40,14 +40,15 @@ begin
       cart_we_i => c_we, cart_addr_i => c_addr, cart_data_i => c_data, cart_begin_i => c_begin,
       cart_unload_i => c_unload, cart_loading_i => c_loading, cart_plus_i => c_plus);
 
-   i_cart : entity work.cpc_cart generic map (G_BASE_ADDRESS => std_logic_vector(to_unsigned(16#380000#, 22)))
+   i_cart : entity work.cpc_cart generic map (G_BASE_ADDRESS => std_logic_vector(to_unsigned(16#380000#, 22)),
+                                              G_SYS_BASE_ADDRESS => std_logic_vector(to_unsigned(16#3E0000#, 22)))
    port map (
-      qnice_clk_i => qclk, qnice_rst_i => qrst, qnice_sel_i => csel,
+      qnice_clk_i => qclk, qnice_rst_i => qrst, qnice_sel_i => csel, qnice_sys_sel_i => '0',
       qnice_addr_i => q.addr, qnice_data_i => q.data, qnice_ce_i => q.ce, qnice_we_i => q.we,
       qnice_data_o => cdo, qnice_wait_o => cwait,
       bram_we_o => c_we, bram_addr_o => c_addr, bram_data_o => c_data,
       begin_o => c_begin, unload_o => c_unload, loading_o => c_loading, plus_o => c_plus,
-      main_clk_i => mclk, main_pages_o => open, main_fill_tgl_i => '0',
+      main_clk_i => mclk, main_sys_mode_i => '0', main_pages_o => open, main_cold_o => open, main_fill_tgl_i => '0',
       main_fill_page_i => "00000", main_fill_slot_i => "0000", main_fill_done_o => open,
       hr_clk_i => qclk, hr_rst_i => qrst, hr_write_o => hw, hr_read_o => hr, hr_address_o => open,
       hr_writedata_o => open, hr_byteenable_o => open, hr_burstcount_o => open,
@@ -282,6 +283,7 @@ begin
       -- 11) v1.5 (M9): cartucho .CPR. Bloque "fmt " de longitud impar (con relleno), cb00 entero,
       --     cb01 corto e impar, y cb03 entero. Pagina N -> banco N de la ROM alta.
       cart_load(0, true);
+      wait for 200 us;   -- M9203: plus_o se enciende tras C_HOLD ciclos de QNICE
       assert plus = '1' report "con cartucho plus_o deberia ser 1" severity failure;
       check_upper(0, 60); check_upper(3, 63);
       bank <= x"1";

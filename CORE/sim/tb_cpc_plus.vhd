@@ -21,7 +21,7 @@ begin
    dut : entity work.cpc_plus port map (
       clk_i => clk, reset_i => reset, plus_i => plus, cpu_addr_i => addr, cpu_dout_i => dout,
       iorq_i => iorq, wr_i => wr, mem_rd_i => mrd, mem_wr_i => mwr, unlocked_o => unl,
-      cart_rd_o => crd, cart_page_o => page, wait_o => open, pages_i => x"0000FFFF",
+      cart_rd_o => crd, cart_page_o => page, wait_o => open, pages_i => x"0000FFFF", cold_i => '0',
       fill_tgl_o => open, fill_page_o => open, fill_slot_o => open, fill_done_i => '0',
       asic_sel_o => asel,
       m1_i => '0', crtc_hs_i => '0', crtc_vs_i => '0', crtc_row_i => "0000000", crtc_ra_i => "00000",

@@ -1,8 +1,18 @@
 CPC4MEGA65 Changelog
 ====================
 
-Version 1.5 (build M9202) - not released yet
+Version 1.5 (build M9203) - not released yet
 --------------------------------------------
+
+**M9203 adds the `CPC 6128 Plus` model.** Choosing it in the `Model`
+submenu boots a 6128+ from its system cartridge, which the core loads at
+power-on from `/cpc4mega65/system_plus.cpr` if the file is there. Disc and
+tape work as on any other model. A game cartridge loaded from the menu takes
+over while it is loaded, and unloading it goes back to the system cartridge.
+Leaving the model brings BASIC and AMSDOS back. The system cartridge has its
+own 256 KB of HyperRAM; game cartridge files can be up to 768 KB.
+
+M9202:
 
 **M9202 fixes the CPC+ interrupts from M9201,** where no game improved and
 Pang got worse.

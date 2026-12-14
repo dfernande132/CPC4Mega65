@@ -282,6 +282,8 @@ constant C_MENU_MODEL_6128     : natural := 13;    -- radio: modelo (por defecto
 constant C_MENU_MODEL_664      : natural := 14;
 constant C_MENU_MODEL_464      : natural := 15;
 constant C_MENU_MODEL_464DDI   : natural := 16;    -- 464 con la disquetera DDI-1 (AMSDOS)
+-- M9203: "CPC 6128 Plus" ocupa la linea 17, que era una linea en blanco: nada se mueve.
+constant C_MENU_MODEL_PLUS     : natural := 17;
 constant C_MENU_FLOPPY_OFF     : natural := 22;    -- radio: la disquetera no se usa
 constant C_MENU_FLOPPY_A       : natural := 23;
 constant C_MENU_FLOPPY_B       : natural := 24;
@@ -315,6 +317,9 @@ constant C_MENU_FLOPPY_WB      : natural := 27;   -- alias de COPY (solo para el
 signal qnice_rom_sel          : std_logic;
 signal qnice_rom_slot         : std_logic_vector(4 downto 0);
 signal main_model             : std_logic_vector(1 downto 0);   -- v1.5 (M8)
+signal main_model_plus        : std_logic;                      -- M9203: "CPC 6128 Plus" (6128 + cartucho de sistema)
+signal main_cart_cold         : std_logic;
+signal qnice_syscart_sel      : std_logic;
 signal qnice_rom_data         : std_logic_vector(15 downto 0);
 
 signal qnice_sna_sel          : std_logic;
@@ -564,12 +569,14 @@ begin
    ---------------------------------------------------------------------------------------------
    i_cpc_cart : entity work.cpc_cart
       generic map (
-         G_BASE_ADDRESS => C_HMAP_CART(9 downto 0) & x"000"
+         G_BASE_ADDRESS     => C_HMAP_CART(9 downto 0) & x"000",
+         G_SYS_BASE_ADDRESS => C_HMAP_SYSCART(9 downto 0) & x"000"
       )
       port map (
          qnice_clk_i          => qnice_clk_i,
          qnice_rst_i          => qnice_rst_i,
          qnice_sel_i          => qnice_cart_sel,
+         qnice_sys_sel_i      => qnice_syscart_sel,
          qnice_addr_i         => qnice_dev_addr_i,
          qnice_data_i         => qnice_dev_data_i,
          qnice_ce_i           => qnice_dev_ce_i,
@@ -586,7 +593,9 @@ begin
          plus_o               => qnice_cart_plus,
 
          main_clk_i           => main_clk,
+         main_sys_mode_i      => main_model_plus,
          main_pages_o         => main_cart_pages,
+         main_cold_o          => main_cart_cold,
          main_fill_tgl_i      => main_cart_fill_tgl,
          main_fill_page_i     => main_cart_fill_page,
          main_fill_slot_i     => main_cart_fill_slot,
@@ -765,6 +774,7 @@ begin
          qnice_cart_loading_i    => qnice_cart_loading,
          qnice_cart_plus_i       => qnice_cart_plus,
          cart_pages_i            => main_cart_pages,
+         cart_cold_i             => main_cart_cold,
          cart_fill_tgl_o         => main_cart_fill_tgl,
          cart_fill_page_o        => main_cart_fill_page,
          cart_fill_slot_o        => main_cart_fill_slot,
@@ -969,6 +979,8 @@ begin
    ---------------------------------------------------------------------------------------------
 
    -- CPC4MEGA65 v1.5 (M8): modelo elegido en el submenu "Model" (radio)
+   -- M9203: el 6128 Plus es un 6128 ("00") con el cartucho de sistema (cpc_cart.vhd)
+   main_model_plus <= main_osm_control_i(C_MENU_MODEL_PLUS);
    main_model <= "01" when main_osm_control_i(C_MENU_MODEL_664)    = '1' else
                  "10" when main_osm_control_i(C_MENU_MODEL_464)    = '1' else
                  "11" when main_osm_control_i(C_MENU_MODEL_464DDI) = '1' else
@@ -985,6 +997,7 @@ begin
       qnice_sna_sel        <= '0';
       qnice_tape_sel       <= '0';
       qnice_cart_sel       <= '0';
+      qnice_syscart_sel    <= '0';
 
       qnice_vd_ce          <= '0';
       qnice_vd_we          <= '0';
@@ -1022,6 +1035,12 @@ begin
          -- CPC4MEGA65 v1.5 (M9): cartucho .CPR del CPC+, a la HyperRAM (cpc_cart.vhd)
          when C_DEV_CPC_CART =>
             qnice_cart_sel       <= '1';
+            qnice_dev_data_o     <= qnice_cart_data;
+            qnice_dev_wait_o     <= qnice_cart_wait;
+
+         -- M9203: cartucho de sistema del 6128 Plus (carga automatica), mismo cpc_cart.vhd
+         when C_DEV_CPC_SYSCART =>
+            qnice_syscart_sel    <= '1';
             qnice_dev_data_o     <= qnice_cart_data;
             qnice_dev_wait_o     <= qnice_cart_wait;
 

@@ -72,6 +72,7 @@ entity main is
       qnice_cart_loading_i    : in  std_logic;
       qnice_cart_plus_i       : in  std_logic;
       cart_pages_i            : in  std_logic_vector(31 downto 0);
+      cart_cold_i             : in  std_logic;                       -- M9203: cartucho de sistema
       cart_fill_tgl_o         : out std_logic;
       cart_fill_page_o        : out std_logic_vector(4 downto 0);
       cart_fill_slot_o        : out std_logic_vector(3 downto 0);
@@ -685,6 +686,7 @@ begin
          cart_page_o  => plus_cart_page,
          wait_o       => plus_wait,
          pages_i      => cart_pages_i,
+         cold_i       => cart_cold_i,
          fill_tgl_o   => cart_fill_tgl_o,
          fill_page_o  => cart_fill_page_o,
          fill_slot_o  => cart_fill_slot_o,

@@ -12,6 +12,11 @@ architecture sim of tb_cpc_cart is
    signal qclk, mclk, hclk : std_logic := '0';
    signal qrst, hrst : std_logic := '1';
    signal sel  : std_logic := '0';
+   signal ssel : std_logic := '0';                  -- M9203: cartucho de sistema
+   signal sys_mode : std_logic := '0';
+   signal cold : std_logic;
+   signal salt : natural := 0;                      -- distingue los datos del de sistema
+   signal begins, unloads : natural := 0;
    signal q    : qbus_t := QBUS_IDLE;
    signal qdo  : std_logic_vector(15 downto 0);
    signal qwait : std_logic;
@@ -46,7 +51,8 @@ architecture sim of tb_cpc_cart is
    signal hbc : std_logic_vector(7 downto 0);
    signal hcnt : natural := 0;
    constant BASE : natural := 16#380000#;
-   type hmem_t is array (0 to 262143) of std_logic_vector(15 downto 0);   -- 512 KB
+   constant SBASE : natural := 16#3E0000#;
+   type hmem_t is array (0 to 524287) of std_logic_vector(15 downto 0);   -- 1 MB
    signal hmem : hmem_t := (others => x"DEAD");
 
    type bram_t is array (0 to 262143) of natural range 0 to 255;
@@ -56,9 +62,9 @@ architecture sim of tb_cpc_cart is
    constant PRESENT : plist_t := (0, 1, 2, 3, 16, 17, 18, 20, 31);
    signal fills : natural := 0;
 
-   function pat(p, o : natural) return natural is
+   function pat(p, o : natural; k : natural := 0) return natural is
    begin
-      return (o + p * 37 + (o / 256) * 3) mod 256;
+      return (o + p * 37 + (o / 256) * 3 + k) mod 256;
    end function;
    function is_present(p : natural) return boolean is
    begin
@@ -72,14 +78,16 @@ begin
    mclk <= not mclk after 7.8125 ns when not done;   -- 64 MHz
    hclk <= not hclk after 5 ns when not done;        -- 100 MHz
 
-   i_cart : entity work.cpc_cart generic map (G_BASE_ADDRESS => std_logic_vector(to_unsigned(BASE, 22)))
+   i_cart : entity work.cpc_cart generic map (G_BASE_ADDRESS => std_logic_vector(to_unsigned(BASE, 22)),
+                                              G_SYS_BASE_ADDRESS => std_logic_vector(to_unsigned(SBASE, 22)))
    port map (
-      qnice_clk_i => qclk, qnice_rst_i => qrst, qnice_sel_i => sel,
+      qnice_clk_i => qclk, qnice_rst_i => qrst, qnice_sel_i => sel, qnice_sys_sel_i => ssel,
       qnice_addr_i => q.addr, qnice_data_i => q.data, qnice_ce_i => q.ce, qnice_we_i => q.we,
       qnice_data_o => qdo, qnice_wait_o => qwait,
       bram_we_o => b_we, bram_addr_o => b_addr, bram_data_o => b_data,
       begin_o => c_begin, unload_o => c_unload, loading_o => c_loading, plus_o => c_plus,
-      main_clk_i => mclk, main_pages_o => pages, main_fill_tgl_i => f_tgl,
+      main_clk_i => mclk, main_sys_mode_i => sys_mode, main_pages_o => pages, main_cold_o => cold,
+      main_fill_tgl_i => f_tgl,
       main_fill_page_i => f_page, main_fill_slot_i => f_slot, main_fill_done_o => f_done,
       hr_clk_i => hclk, hr_rst_i => hrst, hr_write_o => hw, hr_read_o => hr, hr_address_o => haddr,
       hr_writedata_o => hwd, hr_byteenable_o => hbe, hr_burstcount_o => hbc,
@@ -88,7 +96,7 @@ begin
    i_plus : entity work.cpc_plus port map (
       clk_i => mclk, reset_i => reset, plus_i => plus, cpu_addr_i => addr, cpu_dout_i => dout,
       iorq_i => iorq, wr_i => zwr, mem_rd_i => mrd, mem_wr_i => mwr, unlocked_o => unl,
-      cart_rd_o => crd, cart_page_o => slot, wait_o => cwait, pages_i => pages,
+      cart_rd_o => crd, cart_page_o => slot, wait_o => cwait, pages_i => pages, cold_i => cold,
       fill_tgl_o => f_tgl, fill_page_o => f_page, fill_slot_o => f_slot, fill_done_i => f_done,
       asic_sel_o => asel, asic_q_o => aq,
       m1_i => '0', crtc_hs_i => '0', crtc_vs_i => '0', crtc_row_i => "0000000", crtc_ra_i => "00000",
@@ -112,6 +120,12 @@ begin
    end process;
 
    p_fills : process (mclk) begin if rising_edge(mclk) then if f_done = '1' then fills <= fills + 1; end if; end if; end process;
+   p_pulses : process (qclk) begin
+      if falling_edge(qclk) then
+         if c_begin = '1' then begins <= begins + 1; end if;
+         if c_unload = '1' then unloads <= unloads + 1; end if;
+      end if;
+   end process;
 
    -- HyperRAM de juguete: waitrequest a ratos, rafagas de lectura con 6 ciclos de latencia y
    -- algun hueco entre palabras
@@ -196,10 +210,10 @@ begin
          assert crd = '1' report "no es lectura del cartucho: " & tag severity failure;
          o := a mod 16384; s := to_integer(unsigned(slot));
          if is_present(p) then
-            assert bram(s * 16384 + o) = pat(p, o)
+            assert bram(s * 16384 + o) = pat(p, o, salt)
                report "dato mal: " & tag & " pagina " & integer'image(p) & " ofs " & integer'image(o) &
                       " hueco " & integer'image(s) & " lee " & integer'image(bram(s * 16384 + o)) &
-                      " espera " & integer'image(pat(p, o))
+                      " espera " & integer'image(pat(p, o, salt))
                severity failure;
          end if;
          mrd <= '0'; clks(2);
@@ -237,8 +251,9 @@ begin
          assert bram(i * 16384 + 5000) = pat(i, 5000) report "pagina baja mal en la BRAM" severity failure;
       end loop;
 
-      wait for 1 us;
+      wait for 200 us;   -- plus_o tarda C_HOLD ciclos de QNICE en encenderse
       assert plus = '1' report "no hay modo Plus" severity failure;
+      assert cold = '0' report "el de juego no es cache fria" severity failure;
       assert pages = x"80170" & x"00F" report "mapa de paginas mal" severity failure;
       clks(4); reset <= '0'; clks(4);
 
@@ -268,6 +283,51 @@ begin
       sel <= '1'; wr(qaddr(16#FFFF#, 0), 0); sel <= '0';
       wait for 1 us;
       assert plus = '0' report "sigue en modo Plus tras descargar" severity failure;
+      report "OK: descarga";
+
+      -- M9203: cartucho de sistema, carga automatica (sin CSR, solo bytes desde la posicion 0),
+      -- paginas 0, 1, 3 con otros datos (salt), modelo Plus elegido
+      wait for 100 us;
+      v := unloads;
+      p := bram(0 * 16384 + 5000);
+      ssel <= '1'; n := 0;
+      wb(16#52#); wb(16#49#); wb(16#46#); wb(16#46#); w32(4 + 3 * (8 + 16384));
+      wb(16#41#); wb(16#4D#); wb(16#53#); wb(16#21#);
+      for p2 in 0 to 3 loop
+         if p2 /= 2 then
+            wb(16#63#); wb(16#62#); wb(48); wb(48 + p2); w32(16384);
+            for o in 0 to 16383 loop wb(pat(p2, o, 99)); end loop;
+         end if;
+      end loop;
+      ssel <= '0';
+      report "cartucho de sistema enviado: " & integer'image(n) & " bytes";
+      wait for 200 us;
+      assert plus = '0' report "Plus con el de sistema sin el modelo Plus" severity failure;
+      fills0 := begins;
+      sys_mode <= '1';
+      wait for 200 us;
+      assert plus = '1' report "el modelo Plus no enciende el de sistema" severity failure;
+      assert cold = '1' report "el de sistema deberia ser cache fria" severity failure;
+      assert pages = x"0000000B" report "mapa de paginas del de sistema mal" severity failure;
+      assert begins = fills0 + 1 report "falta begin_o al entrar el de sistema" severity failure;
+      assert bram(0 * 16384 + 5000) = p report "la carga del de sistema ha tocado la BRAM" severity failure;
+      salt <= 99;
+      fills0 := fills;
+      for i in SEQ'range loop outp(16#BC00#, SEQ(i)); end loop;
+      outp(16#7F00#, 16#A0#);                       -- ROM baja = pagina 0
+      peek(16#0000#, 0, "sistema pagina 0"); peek(16#2345#, 0, "sistema pagina 0");
+      outp(16#DF00#, 128 + 3);
+      peek(16#C123#, 3, "sistema pagina 3");
+      outp(16#DF00#, 128 + 1);
+      peek(16#FFFF#, 1, "sistema pagina 1");
+      assert fills - fills0 >= 3 report "el de sistema no rellena desde la HyperRAM" severity failure;
+      report "OK: cartucho de sistema, rellenos " & integer'image(fills - fills0);
+
+      -- Fuera del modelo Plus: se apaga y avisa con unload_o
+      sys_mode <= '0';
+      wait for 200 us;
+      assert plus = '0' report "sigue en Plus fuera del modelo Plus" severity failure;
+      assert unloads > v + 1 report "falta unload_o al salir del de sistema" severity failure;
       report "TB_CART PASADO";
       done <= true;
       wait;

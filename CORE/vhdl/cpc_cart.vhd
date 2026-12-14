@@ -25,6 +25,21 @@
 --
 -- Mientras se carga, el CPC esta en reset (loading_o, via cpc_roms). Las paginas que no trae el
 -- fichero se reflejan (cpc_plus.vhd): la 16+n en la n.
+--
+-- M9203 (peticion de Dani, 2026-12-14): modelo "CPC 6128 Plus". Hay dos cartuchos, cada uno en su
+-- zona de la HyperRAM con su directorio:
+--   banco 0 = el de juego (C_DEV_CPC_CART, linea "Cartridge" del menu, G_BASE_ADDRESS)
+--   banco 1 = el de sistema (C_DEV_CPC_SYSCART, carga automatica de /cpc4mega65/system_plus.cpr,
+--             G_SYS_BASE_ADDRESS). Al cargarse NO toca la BRAM: la cache arranca vacia (fria)
+--             y se rellena desde la HyperRAM segun se lee.
+--             La carga automatica de M2M (crts-and-roms.asm, CRTROM_AUT) NO usa el CSR: escribe
+--             los bytes en orden desde la posicion 0 y ya esta. Asi que el byte 0 empieza la carga
+--             y el final lo marca la longitud RIFF de la cabecera (bytes 4..7, + 8). Un fichero
+--             cortado no llega nunca al final y simplemente no hay cartucho de sistema.
+-- Manda el de juego si hay uno; si no, el de sistema, pero solo con el modelo Plus elegido
+-- (main_sys_mode_i). Cada cambio de cartucho efectivo apaga plus_o un rato (C_HOLD) para que
+-- cpc_plus.vhd reinicie la cache y el CPC se reinicie; al entrar el de sistema se avisa con
+-- begin_o (BASIC y AMSDOS pasan a sus copias de serie) y al apagarse el CPC+ con unload_o.
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -36,13 +51,15 @@ use xpm.vcomponents.all;
 
 entity cpc_cart is
    generic (
-      G_BASE_ADDRESS : std_logic_vector(21 downto 0)          -- direccion de PALABRA en la HyperRAM
+      G_BASE_ADDRESS     : std_logic_vector(21 downto 0);     -- direccion de PALABRA en la HyperRAM
+      G_SYS_BASE_ADDRESS : std_logic_vector(21 downto 0)      -- la del cartucho de sistema (M9203)
    );
    port (
       -- QNICE (dispositivo C_DEV_CPC_CART)
       qnice_clk_i          : in  std_logic;
       qnice_rst_i          : in  std_logic;
-      qnice_sel_i          : in  std_logic;
+      qnice_sel_i          : in  std_logic;                       -- C_DEV_CPC_CART (juego)
+      qnice_sys_sel_i      : in  std_logic;                       -- C_DEV_CPC_SYSCART (sistema, M9203)
       qnice_addr_i         : in  std_logic_vector(27 downto 0);
       qnice_data_i         : in  std_logic_vector(15 downto 0);
       qnice_ce_i           : in  std_logic;
@@ -61,7 +78,9 @@ entity cpc_cart is
 
       -- Core (main.vhd / cpc_plus.vhd)
       main_clk_i           : in  std_logic;
+      main_sys_mode_i      : in  std_logic;                       -- modelo "CPC 6128 Plus" elegido
       main_pages_o         : out std_logic_vector(31 downto 0);   -- paginas que trae el cartucho
+      main_cold_o          : out std_logic;                       -- el cartucho es el de sistema: cache fria
       main_fill_tgl_i      : in  std_logic;                       -- cambia = pedir un relleno
       main_fill_page_i     : in  std_logic_vector(4 downto 0);
       main_fill_slot_i     : in  std_logic_vector(3 downto 0);
@@ -100,7 +119,10 @@ architecture synthesis of cpc_cart is
    constant C_RESP_READY     : std_logic_vector(3 downto 0) := "0010";
    constant C_RESP_ERROR     : std_logic_vector(3 downto 0) := "0011";
 
-   constant C_MAX_FILE       : natural := 1024 * 1024;   -- 1 MB de HyperRAM para el fichero
+   -- M9203: el MEGA de HyperRAM se reparte: 768 KB para el de juego y 256 KB para el de sistema
+   type t_nat2 is array (0 to 1) of natural;
+   constant C_MAX_FILE       : t_nat2 := (768 * 1024, 256 * 1024);
+   constant C_HOLD           : natural := 4095;           -- ciclos de QNICE con plus_o apagado
    constant C_ERR_CPR_FMT    : string := "Not a CPR cartridge";
    constant C_ERR_CPR_BIG    : string := "Cartridge too large";
 
@@ -110,9 +132,22 @@ architecture synthesis of cpc_cart is
    -- Carga y parser
    ----------------------------------------------------------------------------------------------
    type t_cpr_state is (ST_HDR, ST_ID, ST_LEN, ST_DATA, ST_PAD);
-   signal status             : std_logic_vector(3 downto 0) := C_REQ_IDLE;
-   signal active             : std_logic := '0';
-   signal err                : std_logic_vector(1 downto 0) := "00";   -- 01 formato, 10 tamano
+   type t_st2 is array (0 to 1) of std_logic_vector(3 downto 0);
+   type t_err2 is array (0 to 1) of std_logic_vector(1 downto 0);
+   signal status             : t_st2 := (others => C_REQ_IDLE);
+   signal active             : std_logic_vector(0 to 1) := "00";
+   signal err                : t_err2 := (others => "00");   -- 01 formato, 10 tamano
+   signal sel_any            : std_logic;
+   signal cur                : natural range 0 to 1;         -- banco del dispositivo que se accede
+   signal ld_b               : natural range 0 to 1 := 0;    -- banco que se esta cargando
+   signal sys_mode           : std_logic;
+   signal plus_eff           : std_logic;
+   signal sel_sys            : std_logic;                    -- el cartucho efectivo es el de sistema
+   signal plus_r             : std_logic := '0';
+   signal eff_d              : std_logic_vector(1 downto 0) := "00";
+   signal hold_cnt           : natural range 0 to C_HOLD := 0;
+   signal raw_start          : std_logic;                    -- byte 0 de la carga automatica
+   signal riff_end           : unsigned(23 downto 0) := (others => '1');
    signal file_size          : unsigned(22 downto 0) := (others => '0');
    signal is_csr             : std_logic;
    signal is_data            : std_logic;
@@ -128,9 +163,14 @@ architecture synthesis of cpc_cart is
    signal p_dofs             : unsigned(14 downto 0) := (others => '0');
    signal p_page             : unsigned(4 downto 0) := (others => '0');
    signal p_page_ok          : std_logic := '0';
-   signal pages              : std_logic_vector(31 downto 0) := (others => '0');
+   type t_pages2 is array (0 to 1) of std_logic_vector(31 downto 0);
+   signal pages              : t_pages2 := (others => (others => '0'));
+   signal pages_eff          : std_logic_vector(32 downto 0);         -- paginas & sel_sys
+   signal pages_main         : std_logic_vector(32 downto 0);
    type t_dir is array (0 to 31) of unsigned(19 downto 0);
-   signal dir                : t_dir := (others => (others => '0'));  -- inicio de cada pagina
+   type t_dir2 is array (0 to 1) of t_dir;
+   signal dir                : t_dir2 := (others => (others => (others => '0')));  -- inicio de cada pagina
+   signal f_sys              : std_logic := '0';
    signal load_we            : std_logic;
    -- La BRAM escribe en el flanco de subida: se le da el byte registrado en el de bajada, porque
    -- p_next avanza en ese mismo flanco de bajada y load_we caeria antes de la subida siguiente.
@@ -208,15 +248,30 @@ begin
    is_csr  <= '1' when qnice_addr_i(27 downto 12) = C_CSR_WINDOW else '0';
    is_data <= '1' when unsigned(qnice_addr_i(27 downto 20)) = 0 else '0';
    pos     <= unsigned(qnice_addr_i(19 downto 0));
-   p_wr    <= '1' when qnice_sel_i = '1' and qnice_ce_i = '1' and qnice_we_i = '1' and is_data = '1' and
-                       pos = p_next and status = C_REQ_LDNG
+   sel_any <= qnice_sel_i or qnice_sys_sel_i;
+   cur     <= 1 when qnice_sys_sel_i = '1' else 0;
+   p_wr    <= '1' when sel_any = '1' and qnice_ce_i = '1' and qnice_we_i = '1' and is_data = '1' and
+                       pos = p_next and status(cur) = C_REQ_LDNG and ld_b = cur
               else '0';
-   load_we <= '1' when p_wr = '1' and p_state = ST_DATA and p_page_ok = '1' and p_page(4) = '0' and
-                       p_dofs(14) = '0'
+   raw_start <= '1' when qnice_sys_sel_i = '1' and qnice_ce_i = '1' and qnice_we_i = '1' and is_data = '1' and
+                         pos = 0 and status(1) /= C_REQ_LDNG and status(0) /= C_REQ_LDNG
+                else '0';
+   -- Solo el de juego escribe la BRAM al cargarse (el de sistema llega con la cache fria)
+   load_we <= '1' when p_wr = '1' and ld_b = 0 and p_state = ST_DATA and p_page_ok = '1' and
+                       p_page(4) = '0' and p_dofs(14) = '0'
               else '0';
 
-   plus_o    <= active;
-   loading_o <= '1' when status = C_REQ_LDNG else '0';
+   -- Solo la del de juego para el CPC: la del de sistema es al arrancar y no cambia nada hasta acabar
+   loading_o <= '1' when status(0) = C_REQ_LDNG else '0';
+   plus_eff  <= '1' when loading_o = '0' and (active(0) = '1' or (sys_mode = '1' and active(1) = '1'))
+                else '0';
+   sel_sys   <= not active(0);
+   plus_o    <= plus_r;
+
+   i_cdc_sys_mode : xpm_cdc_single
+      generic map (DEST_SYNC_FF => 3, SRC_INPUT_REG => 1)
+      port map (src_clk => main_clk_i, src_in => main_sys_mode_i,
+                dest_clk => qnice_clk_i, dest_out => sys_mode);
    begin_o   <= begin_r;
    unload_o  <= unload_r;
 
@@ -231,9 +286,51 @@ begin
          begin_r  <= '0';
          unload_r <= '0';
 
+         -- Cartucho efectivo (M9203): cada cambio apaga plus_o C_HOLD ciclos
+         eff_d <= plus_eff & (plus_eff and sel_sys);
+         if eff_d /= (plus_eff & (plus_eff and sel_sys)) then
+            hold_cnt <= C_HOLD;
+            plus_r   <= '0';
+            -- Reset corto del CPC (cpc_roms, ~1,3 ms: dura mas que C_HOLD, asi que el CPC sale del
+            -- reset ya con el cartucho nuevo). Tambien al entrar, que el firmware cambia.
+            unload_r <= '1';
+         elsif hold_cnt /= 0 then
+            hold_cnt <= hold_cnt - 1;
+         elsif plus_r /= plus_eff then
+            plus_r <= plus_eff;
+            if plus_eff = '1' and sel_sys = '1' then
+               begin_r <= '1';                 -- entra el de sistema: los bancos 0..15 son cache
+            end if;
+         end if;
+
          load_we_r   <= load_we;
          load_addr_r <= std_logic_vector(p_page(3 downto 0)) & std_logic_vector(p_dofs(13 downto 0));
          load_data_r <= qnice_data_i(7 downto 0);
+
+         -- Carga automatica del de sistema (M9203): el byte 0 la empieza
+         if raw_start = '1' then
+            status(1)  <= C_REQ_LDNG;
+            ld_b       <= 1;
+            active(1)  <= '0';
+            err(1)     <= "00";
+            if qnice_data_i(7 downto 0) /= x"52" then        -- R
+               err(1) <= "01";
+            end if;
+            p_next     <= to_unsigned(1, 20);
+            p_state    <= ST_HDR;
+            p_k        <= "00";
+            p_page_ok  <= '0';
+            pages(1)   <= (others => '0');
+            riff_end   <= (others => '1');
+         end if;
+
+         -- ... y la acaba el ultimo byte que cubre la longitud RIFF
+         if p_wr = '1' and ld_b = 1 and resize(pos, 24) + 1 = riff_end then
+            status(1) <= C_REQ_OK;
+            if err(1) = "00" and p_state /= ST_HDR and pages(1) /= x"00000000" then
+               active(1) <= '1';
+            end if;
+         end if;
 
          -- El .CPR, byte a byte y en orden (p_wr solo con el byte que toca)
          if p_wr = '1' then
@@ -241,15 +338,21 @@ begin
             case p_state is
                when ST_HDR =>
                   case to_integer(pos(3 downto 0)) is
-                     when 0  => if qnice_data_i(7 downto 0) /= x"52" then err(0) <= '1'; end if;  -- R
-                     when 1  => if qnice_data_i(7 downto 0) /= x"49" then err(0) <= '1'; end if;  -- I
-                     when 2  => if qnice_data_i(7 downto 0) /= x"46" then err(0) <= '1'; end if;  -- F
-                     when 3  => if qnice_data_i(7 downto 0) /= x"46" then err(0) <= '1'; end if;  -- F
-                     when 8  => if qnice_data_i(7 downto 0) /= x"41" then err(0) <= '1'; end if;  -- A
-                     when 9  => if qnice_data_i(7 downto 0) /= x"4D" then err(0) <= '1'; end if;  -- M
-                     when 10 => if qnice_data_i(7 downto 0) /= x"53" then err(0) <= '1'; end if;  -- S
+                     when 0  => if qnice_data_i(7 downto 0) /= x"52" then err(ld_b)(0) <= '1'; end if;  -- R
+                     when 1  => if qnice_data_i(7 downto 0) /= x"49" then err(ld_b)(0) <= '1'; end if;  -- I
+                     when 2  => if qnice_data_i(7 downto 0) /= x"46" then err(ld_b)(0) <= '1'; end if;  -- F
+                     when 3  => if qnice_data_i(7 downto 0) /= x"46" then err(ld_b)(0) <= '1'; end if;  -- F
+                     -- Longitud RIFF (little endian): el fichero acaba en ella + 8
+                     when 4  => riff_end(7 downto 0)   <= unsigned(qnice_data_i(7 downto 0));
+                     when 5  => riff_end(15 downto 8)  <= unsigned(qnice_data_i(7 downto 0));
+                     when 6  => riff_end(23 downto 16) <= unsigned(qnice_data_i(7 downto 0));
+                     when 7  => riff_end <= riff_end + 8;
+                                if qnice_data_i(7 downto 0) /= x"00" then err(ld_b)(0) <= '1'; end if;
+                     when 8  => if qnice_data_i(7 downto 0) /= x"41" then err(ld_b)(0) <= '1'; end if;  -- A
+                     when 9  => if qnice_data_i(7 downto 0) /= x"4D" then err(ld_b)(0) <= '1'; end if;  -- M
+                     when 10 => if qnice_data_i(7 downto 0) /= x"53" then err(ld_b)(0) <= '1'; end if;  -- S
                      when 11 =>
-                        if qnice_data_i(7 downto 0) /= x"21" then err(0) <= '1'; end if;           -- !
+                        if qnice_data_i(7 downto 0) /= x"21" then err(ld_b)(0) <= '1'; end if;           -- !
                         p_state <= ST_ID;
                         p_k     <= "00";
                      when others => null;
@@ -289,8 +392,8 @@ begin
                         else
                            p_state <= ST_DATA;
                            if p_page_ok = '1' then
-                              pages(to_integer(p_page)) <= '1';
-                              dir(to_integer(p_page))   <= pos + 1;   -- primer byte de la pagina
+                              pages(ld_b)(to_integer(p_page)) <= '1';
+                              dir(ld_b)(to_integer(p_page))   <= pos + 1;   -- primer byte de la pagina
                            end if;
                         end if;
                   end case;
@@ -315,41 +418,39 @@ begin
             end case;
          end if;
 
-         -- CSR
-         if qnice_sel_i = '1' and qnice_ce_i = '1' and qnice_we_i = '1' and is_csr = '1' then
+         -- CSR (del banco del dispositivo que escribe)
+         if sel_any = '1' and qnice_ce_i = '1' and qnice_we_i = '1' and is_csr = '1' then
             case qnice_addr_i(11 downto 0) is
                when C_CSR_STATUS =>
-                  status <= qnice_data_i(3 downto 0);
+                  status(cur) <= qnice_data_i(3 downto 0);
                   if qnice_data_i(3 downto 0) = C_REQ_LDNG then
-                     if status /= C_REQ_LDNG then
+                     if status(cur) /= C_REQ_LDNG and cur = 0 then
                         begin_r <= '1';
                      end if;
-                     active    <= '0';
-                     err       <= "00";
-                     p_next    <= (others => '0');
-                     p_state   <= ST_HDR;
-                     p_k       <= "00";
-                     p_page_ok <= '0';
-                     pages     <= (others => '0');
+                     ld_b        <= cur;
+                     active(cur) <= '0';
+                     err(cur)    <= "00";
+                     p_next      <= (others => '0');
+                     p_state     <= ST_HDR;
+                     p_k         <= "00";
+                     p_page_ok   <= '0';
+                     pages(cur)  <= (others => '0');
                   elsif qnice_data_i(3 downto 0) = C_REQ_OK then
-                     if file_size > C_MAX_FILE then
-                        active <= '0';
-                        err    <= "10";
-                     elsif err = "00" and p_state /= ST_HDR and pages /= x"00000000" then
-                        active <= '1';
+                     if file_size > C_MAX_FILE(cur) then
+                        active(cur) <= '0';
+                        err(cur)    <= "10";
+                     elsif ld_b = cur and err(cur) = "00" and p_state /= ST_HDR and pages(cur) /= x"00000000" then
+                        active(cur) <= '1';
                      else
-                        active <= '0';
-                        if err = "00" then
-                           err <= "01";
+                        active(cur) <= '0';
+                        if err(cur) = "00" then
+                           err(cur) <= "01";
                         end if;
                      end if;
                   else                         -- ERR o IDLE (descargar)
-                     if active = '1' then
-                        unload_r <= '1';
-                     end if;
-                     active <= '0';
+                     active(cur) <= '0';
                      if qnice_data_i(3 downto 0) = C_REQ_IDLE then
-                        err <= "00";
+                        err(cur) <= "00";
                      end if;
                   end if;
                when C_CSR_FS_LO =>
@@ -362,9 +463,11 @@ begin
          end if;
 
          if qnice_rst_i = '1' then
-            status <= C_REQ_IDLE;
-            active <= '0';
-            err    <= "00";
+            status   <= (others => C_REQ_IDLE);
+            active   <= "00";
+            err      <= (others => "00");
+            plus_r   <= '0';
+            hold_cnt <= 0;
          end if;
       end if;
    end process p_qnice;
@@ -377,12 +480,12 @@ begin
       idx := to_integer(unsigned(qnice_addr_i(11 downto 0)));
       if is_csr = '1' then
          case qnice_addr_i(11 downto 0) is
-            when C_CSR_STATUS  => qnice_data_o <= x"000" & status;
+            when C_CSR_STATUS  => qnice_data_o <= x"000" & status(cur);
             when C_CSR_FS_LO   => qnice_data_o <= std_logic_vector(file_size(15 downto 0));
             when C_CSR_FS_HI   => qnice_data_o <= "000000000" & std_logic_vector(file_size(22 downto 16));
             when C_CSR_PARSEST =>
-               if status = C_REQ_OK then
-                  if active = '1' then
+               if status(cur) = C_REQ_OK then
+                  if active(cur) = '1' then
                      qnice_data_o <= x"000" & C_RESP_READY;
                   else
                      qnice_data_o <= x"000" & C_RESP_ERROR;
@@ -390,10 +493,10 @@ begin
                else
                   qnice_data_o <= x"000" & C_RESP_IDLE;
                end if;
-            when C_CSR_PARSEE1 => qnice_data_o <= x"000" & "00" & err;
+            when C_CSR_PARSEE1 => qnice_data_o <= x"000" & "00" & err(cur);
             when others =>
                if idx >= 16#100# and idx < 16#100# + 32 then
-                  if err(1) = '1' then
+                  if err(cur)(1) = '1' then
                      qnice_data_o <= str2data(C_ERR_CPR_BIG, idx - 16#100#);
                   else
                      qnice_data_o <= str2data(C_ERR_CPR_FMT, idx - 16#100#);
@@ -407,9 +510,12 @@ begin
 
    -- Escritura del fichero tal cual en la HyperRAM (como cpc_tape.vhd). Solo escrituras, y
    -- solo mientras se carga: el relleno usa el mismo camino el resto del tiempo.
-   q_hr_ce         <= qnice_sel_i and qnice_ce_i and qnice_we_i and is_data and not is_csr
-                      when status = C_REQ_LDNG else '0';
+   q_hr_ce         <= sel_any and qnice_ce_i and qnice_we_i and is_data and not is_csr
+                      when status(cur) = C_REQ_LDNG and pos < C_MAX_FILE(cur) else '0';
    q_hr_addr       <= std_logic_vector(("000000000000" & unsigned(qnice_addr_i(19 downto 1))) +
+                                       ("0000000000" & unsigned(G_SYS_BASE_ADDRESS)))
+                      when cur = 1 else
+                      std_logic_vector(("000000000000" & unsigned(qnice_addr_i(19 downto 1))) +
                                        ("0000000000" & unsigned(G_BASE_ADDRESS)));
    q_hr_byteenable <= "10" when qnice_addr_i(0) = '1' else "01";
 
@@ -438,7 +544,9 @@ begin
    -- Nunca a la vez: el relleno solo corre con un cartucho bueno (fuera de la carga)
    q_avm_write      <= l_avm_write;
    q_avm_read       <= l_avm_read or f_read;
-   q_avm_address    <= std_logic_vector(("0000000000000" & f_word) + ("0000000000" & unsigned(G_BASE_ADDRESS)))
+   q_avm_address    <= std_logic_vector(("0000000000000" & f_word) + ("0000000000" & unsigned(G_SYS_BASE_ADDRESS)))
+                       when f_read = '1' and f_sys = '1' else
+                       std_logic_vector(("0000000000000" & f_word) + ("0000000000" & unsigned(G_BASE_ADDRESS)))
                        when f_read = '1' else l_avm_address;
    q_avm_writedata  <= l_avm_writedata;
    q_avm_byteenable <= "11" when f_read = '1' else l_avm_byteenable;
@@ -481,7 +589,7 @@ begin
 
          case f_state is
             when F_IDLE =>
-               if f_tgl_sync /= f_tgl_d and active = '1' then
+               if f_tgl_sync /= f_tgl_d and plus_r = '1' then
                   f_state <= F_WAIT;
                end if;
 
@@ -491,7 +599,12 @@ begin
                f_state <= F_START;
 
             when F_START =>
-               v_start      := dir(to_integer(f_page));
+               if sel_sys = '1' then
+                  v_start := dir(1)(to_integer(f_page));
+               else
+                  v_start := dir(0)(to_integer(f_page));
+               end if;
+               f_sys        <= sel_sys;
                f_word       <= v_start(19 downto 1);
                f_skip       <= v_start(0);
                f_words_left <= to_unsigned(8192, 14) + ("0000000000000" & v_start(0));
@@ -544,7 +657,7 @@ begin
                f_state    <= F_IDLE;
          end case;
 
-         if qnice_rst_i = '1' or active = '0' then
+         if qnice_rst_i = '1' or plus_r = '0' then
             f_state <= F_IDLE;
             f_read  <= '0';
          end if;
@@ -565,10 +678,16 @@ begin
 
    main_fill_done_o <= m_done_sync xor m_done_d;
 
+   pages_eff <= sel_sys & pages(1) when sel_sys = '1' else '0' & pages(0);
+
+   -- Cambian solo con plus_o apagado (C_HOLD): el core los ve ya asentados
    i_cdc_pages : xpm_cdc_array_single
-      generic map (DEST_SYNC_FF => 2, SRC_INPUT_REG => 1, WIDTH => 32)
-      port map (src_clk => qnice_clk_i, src_in => pages,
-                dest_clk => main_clk_i, dest_out => main_pages_o);
+      generic map (DEST_SYNC_FF => 2, SRC_INPUT_REG => 1, WIDTH => 33)
+      port map (src_clk => qnice_clk_i, src_in => pages_eff,
+                dest_clk => main_clk_i, dest_out => pages_main);
+
+   main_pages_o <= pages_main(31 downto 0);
+   main_cold_o  <= pages_main(32);
 
    ----------------------------------------------------------------------------------------------
    -- QNICE -> HyperRAM

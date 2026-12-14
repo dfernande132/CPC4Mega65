@@ -151,8 +151,17 @@ and the machine goes back to the model chosen in the `Model` submenu.
   On bigger ones, the first time the game switches to a page that is not
   held, the CPC pauses for about a third of a millisecond while it is
   copied.
-- To boot the 6128+ like a real one, load its system cartridge (the 128 KB
-  `.cpr` from CPCWiki's Plus System Cartridge page). The F1/F2 start-up menu
+- **`CPC 6128 Plus` model** (build M9203): copy the system cartridge (the
+  128 KB `.cpr` from CPCWiki's Plus System Cartridge page) to the SD card as
+  `/cpc4mega65/system_plus.cpr`. The core loads it at power-on, and choosing
+  `CPC 6128 Plus` in the `Model` submenu turns the machine into a 6128+
+  running from it, with disc and tape, for typing programs or loading them
+  from disc. A game cartridge loaded from the `Cartridge` line takes over
+  while it is loaded; unloading it goes back to the system cartridge. If the
+  file is missing, the model behaves as a plain 6128. The system cartridge
+  is kept apart from game cartridges (256 KB of HyperRAM), so game files can
+  now be up to 768 KB.
+- You can also load the system cartridge by hand from the `Cartridge` line. The F1/F2 start-up menu
   is in its page 3, inside the Plus version of AMSDOS (v0.7), and Burnin'
   Rubber is in pages 2 and 4-7. `tools/make_plus_cpr.py` can build a
   cartridge from separate ROMs, but with the 6128's AMSDOS in page 3 there
