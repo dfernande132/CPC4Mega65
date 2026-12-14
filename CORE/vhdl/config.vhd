@@ -100,8 +100,9 @@ constant SCR_WELCOME : string :=
    -- M9102 = cartuchos de hasta 512 KB (HyperRAM + cache de paginas).
    -- M9201 = sprites, interrupciones, scroll, pantalla partida y DMA del CPC+; boton 2 del joystick.
    -- M9203 = modelo "CPC 6128 Plus" con el cartucho de sistema cargado al arrancar.
+   -- M9204 = el AY arranca con R7 = 0 (los cartuchos veian todas las teclas pulsadas).
    -- M9202 = DCSR bit 7 = el ultimo reconocimiento fue raster; PRI al empezar el HSYNC.
-   "Status: v1.5 (M9203)\n\n" &
+   "Status: v1.5 (M9204)\n\n" &
 
    "Based on MiSTer-devel/Amstrad_MiSTer\n" &
    "Powered by MiSTer2MEGA65,\n" &

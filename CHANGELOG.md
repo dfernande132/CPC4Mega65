@@ -1,10 +1,10 @@
 CPC4MEGA65 Changelog
 ====================
 
-Version 1.5 (build M9203) - not released yet
+Version 1.5 (build M9204) - not released yet
 --------------------------------------------
 
-M9204 (in progress, not built yet):
+M9204:
 
 **The CPC+ cartridges no longer see every key pressed.** The sound chip (AY)
 came out of reset with register 7 at `FF`, which makes its keyboard port an
