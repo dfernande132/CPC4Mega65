@@ -892,7 +892,9 @@ begin
    -- v1.5 (M9): con cartucho manda cpc_plus.vhd: pagina del ASIC, o pagina del cartucho (que
    -- sale de la BRAM de la ROM alta, rom_upper_q, tanto para la ROM baja como para la alta).
    -- El romen del Gate Array no se mira: la ROM baja puede estar en &4000 o en &8000 (RMR2).
-   mb_cpu_din <= plus_ivec           when (plus_mode = '1' and mb_m1 = '1' and mb_iorq = '1') else  -- v1.5: IM 2
+   -- M9204: el vector solo en el reconocimiento de verdad (M1 + IORQ sin MREQ). El T80pa saca
+   -- IORQ a la vez que M1 en el primer fetch tras configurar la FPGA (IntCycleD_n arranca a 0).
+   mb_cpu_din <= plus_ivec           when (plus_mode = '1' and mb_m1 = '1' and mb_iorq = '1' and mb_mem_rd = '0') else  -- v1.5: IM 2
                  u765_dout           when (u765_sel = '1' and io_rd = '1') else
                  plus_asic_q         when (plus_mode = '1' and plus_asic_sel = '1' and mb_mem_rd = '1') else
                  rom_upper_q         when (plus_mode = '1' and plus_cart_rd = '1') else

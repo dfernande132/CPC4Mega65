@@ -4,6 +4,20 @@ CPC4MEGA65 Changelog
 Version 1.5 (build M9203) - not released yet
 --------------------------------------------
 
+M9204 (in progress, not built yet):
+
+**The CPC+ cartridges no longer see every key pressed.** The sound chip (AY)
+came out of reset with register 7 at `FF`, which makes its keyboard port an
+output; reading the keyboard then gave `00`, every key and joystick button
+held. The CPC firmware sets register 7 before it reads the keyboard, but
+cartridge games read it straight away: Pang stopped its intro after the "P"
+because it saw a button pressed. Register 7 now resets to 0 like on the real
+chip (all registers to 0); the sound stays silent because the volumes are 0
+too. The IM 2 vector is now only put on the bus in a real interrupt
+acknowledge (M1 + IORQ without a memory read).
+
+M9203:
+
 **M9203 adds the `CPC 6128 Plus` model.** Choosing it in the `Model`
 submenu boots a 6128+ from its system cartridge, which the core loads at
 power-on from `/cpc4mega65/system_plus.cpr` if the file is there. Disc and
