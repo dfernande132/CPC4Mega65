@@ -14,8 +14,6 @@ Burnin' Rubber.
 
 M9204:
 
-M9204:
-
 **The CPC+ cartridges no longer see every key pressed.** The sound chip (AY)
 came out of reset with register 7 at `FF`, which makes its keyboard port an
 output; reading the keyboard then gave `00`, every key and joystick button
