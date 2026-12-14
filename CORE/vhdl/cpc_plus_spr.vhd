@@ -283,7 +283,7 @@ begin
                   lb_waddr <= r_bank & unsigned(v_x(9 downto 0));
                   lb_wd    <= r_col;
                end if;
-               if to_integer(r_k) = (2 ** to_integer(r_mx)) - 1 then
+               if (r_mx = "00") or (r_mx = "01" and r_k = 1) or (r_mx = "10" and r_k = 3) then
                   if r_px = 15 then
                      if r_s = 0 then rs <= RS_IDLE; else r_s <= r_s - 1; rs <= RS_SPR; end if;
                   else

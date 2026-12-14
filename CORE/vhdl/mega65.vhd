@@ -346,6 +346,10 @@ signal main_cart_fill_tgl     : std_logic;
 signal main_cart_fill_page    : std_logic_vector(4 downto 0);
 signal main_cart_fill_slot    : std_logic_vector(3 downto 0);
 signal main_cart_fill_done    : std_logic;
+signal main_pot1_x_sel        : std_logic_vector(7 downto 0);
+signal main_pot1_y_sel        : std_logic_vector(7 downto 0);
+signal main_pot2_x_sel        : std_logic_vector(7 downto 0);
+signal main_pot2_y_sel        : std_logic_vector(7 downto 0);
 
 signal hr_tape_write          : std_logic;
 signal hr_tape_read           : std_logic;
@@ -715,6 +719,12 @@ begin
    main_power_led_col_o <= x"0000FF" when main_reset_m2m_i else x"00FF00";
 
    -- main.vhd contains the actual MiSTer core
+   -- CPC4MEGA65 v1.5 (M9): POT de cada puerto, intercambiados con "Flip joystick ports"
+   main_pot1_x_sel <= main_pot2_x_i when main_osm_control_i(C_MENU_FLIP_JOYS) = '1' else main_pot1_x_i;
+   main_pot1_y_sel <= main_pot2_y_i when main_osm_control_i(C_MENU_FLIP_JOYS) = '1' else main_pot1_y_i;
+   main_pot2_x_sel <= main_pot1_x_i when main_osm_control_i(C_MENU_FLIP_JOYS) = '1' else main_pot2_x_i;
+   main_pot2_y_sel <= main_pot1_y_i when main_osm_control_i(C_MENU_FLIP_JOYS) = '1' else main_pot2_y_i;
+
    i_main : entity work.main
       generic map (
          G_VDNUM              => C_VDNUM,
@@ -882,10 +892,10 @@ begin
 
          -- CPC4MEGA65 v1.5 (M9): las lineas POT llevan los botones 2 y 3 (main.vhd). El framework
          -- intercambia los joysticks con "Flip joystick ports" pero no los POT: se hace aqui.
-         pot1_x_i             => main_pot2_x_i when main_osm_control_i(C_MENU_FLIP_JOYS) = '1' else main_pot1_x_i,
-         pot1_y_i             => main_pot2_y_i when main_osm_control_i(C_MENU_FLIP_JOYS) = '1' else main_pot1_y_i,
-         pot2_x_i             => main_pot1_x_i when main_osm_control_i(C_MENU_FLIP_JOYS) = '1' else main_pot2_x_i,
-         pot2_y_i             => main_pot1_y_i when main_osm_control_i(C_MENU_FLIP_JOYS) = '1' else main_pot2_y_i
+         pot1_x_i             => main_pot1_x_sel,
+         pot1_y_i             => main_pot1_y_sel,
+         pot2_x_i             => main_pot2_x_sel,
+         pot2_y_i             => main_pot2_y_sel
       ); -- i_main
 
    ---------------------------------------------------------------------------------------------

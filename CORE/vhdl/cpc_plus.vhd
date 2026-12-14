@@ -174,6 +174,9 @@ architecture synthesis of cpc_plus is
    signal dma_clr      : std_logic_vector(2 downto 0) := (others => '0');
    signal dcsr         : std_logic_vector(6 downto 0);
    signal spr_ram_q    : std_logic_vector(3 downto 0);
+   signal spr_ram_we   : std_logic;
+   signal spr_reg_we   : std_logic;
+   signal dma_we       : std_logic;
    signal spr_reg_q    : std_logic_vector(7 downto 0);
    signal spr_col      : std_logic_vector(3 downto 0);
    signal spr_x        : unsigned(9 downto 0);
@@ -380,15 +383,19 @@ begin
    ssa_o        <= ssa;
    vscroll_o    <= sscr(6 downto 4);
 
+   spr_ram_we <= asic_wr and to_std_logic(off(13 downto 12) = "00");
+   spr_reg_we <= asic_wr and to_std_logic(off(13 downto 7) = "1000000");
+   dma_we     <= asic_wr and to_std_logic(off(13 downto 4) = "1011000000");
+
    i_spr : entity work.cpc_plus_spr
       port map (
          clk_i      => clk_i,
          reset_i    => reset_i,
-         ram_we_i   => asic_wr and to_std_logic(off(13 downto 12) = "00"),
+         ram_we_i   => spr_ram_we,
          ram_addr_i => off(11 downto 0),
          ram_d_i    => cpu_dout_i(3 downto 0),
          ram_q_o    => spr_ram_q,
-         reg_we_i   => asic_wr and to_std_logic(off(13 downto 7) = "1000000"),
+         reg_we_i   => spr_reg_we,
          reg_addr_i => off(6 downto 0),
          reg_d_i    => cpu_dout_i,
          reg_q_o    => spr_reg_q,
@@ -405,7 +412,7 @@ begin
          reset_i    => reset_i,
          run_i      => plus_i,
          hsync_i    => crtc_hs_i,
-         we_i       => asic_wr and to_std_logic(off(13 downto 4) = "1011000000"),
+         we_i       => dma_we,
          addr_i     => off(3 downto 0),
          d_i        => cpu_dout_i,
          dcsr_o     => dcsr,
