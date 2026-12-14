@@ -151,16 +151,15 @@ and the machine goes back to the model chosen in the `Model` submenu.
   On bigger ones, the first time the game switches to a page that is not
   held, the CPC pauses for about a third of a millisecond while it is
   copied.
-- To boot the 6128+ like a real one you need its system cartridge. If you
-  only have the separate ROMs, build it with
-  `python tools/make_plus_cpr.py --page 0 os6128plus.rom --page 1
-  basic6128plus.rom --page 3 amsdos.rom -o system6128plus.cpr`. Without page
-  2 (Burnin' Rubber) only the BASIC option of the start-up menu works.
+- To boot the 6128+ like a real one, load its system cartridge (the 128 KB
+  `.cpr` from CPCWiki's Plus System Cartridge page). The F1/F2 start-up menu
+  is in its page 3, inside the Plus version of AMSDOS (v0.7), and Burnin'
+  Rubber is in pages 2 and 4-7. `tools/make_plus_cpr.py` can build a
+  cartridge from separate ROMs, but with the 6128's AMSDOS in page 3 there
+  is no menu and the machine boots straight into the disc.
 - Hardware sprites, split screen, fine scrolling, programmable raster
   interrupts and DMA sound are supported from build M9201. The GX4000 and
   the 464+ are not modelled yet.
-- To boot the 6128+ start-up menu you need the real system cartridge: the
-  F1/F2 menu lives on its page 2, together with Burnin' Rubber.
 - Two-button joysticks: button 2 is read from pin 9 (POTX) and button 3
   from pin 5 (POTY). Plug the joystick in before switching on: the core
   learns the idle level of those lines at power-on.

@@ -2,7 +2,9 @@
 """CPC4MEGA65 (v1.5, M9): monta un cartucho .CPR de sistema del 6128+ a partir de ROMs sueltas.
 
 En un CPC+ no hay ROMs internas: el firmware vive en el cartucho. El cartucho de sistema lleva
-el OS en la pagina 0, el BASIC en la 1 y el AMSDOS en la 3 (la 2 es el juego Burnin' Rubber).
+el OS en la pagina 0, el BASIC en la 1 y el AMSDOS en la 3 (Burnin' Rubber va en la 2 y la 4-7).
+Ojo: el menu F1/F2 de arranque esta en el AMSDOS del Plus (v0.7, pagina 3 del cartucho real); con
+el AMSDOS del 6128 (v0.5) no hay menu y arranca directo al disco. Mejor usar el cartucho real.
 Este script junta las ROMs de 16 KB que se le pasen en un .CPR (RIFF "AMS!", bloques "cbNN")
 que el core carga desde el menu (Cartridge).
 
