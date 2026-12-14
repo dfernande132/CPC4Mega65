@@ -91,6 +91,11 @@ begin
       cart_rd_o => crd, cart_page_o => slot, wait_o => cwait, pages_i => pages,
       fill_tgl_o => f_tgl, fill_page_o => f_page, fill_slot_o => f_slot, fill_done_i => f_done,
       asic_sel_o => asel, asic_q_o => aq,
+      m1_i => '0', crtc_hs_i => '0', crtc_vs_i => '0', crtc_row_i => "0000000", crtc_ra_i => "00000",
+      crtc_in_adj_i => '0', ga_int_i => '0', splt_o => open, ssa_o => open, vscroll_o => open,
+      int_o => open, ga_int_off_o => open, ivec_o => open, psg_we_o => open, psg_reg_o => open,
+      psg_data_o => open, dma_req_o => open, dma_addr_o => open, dma_ack_i => '0', dma_data_i => x"0000",
+      disp_i => '0',
       ce_pix_i => '0', pen_i => "100000", red_o => r, green_o => g, blue_o => b);
 
    -- plus llega al core por una CDC en cpc_roms: aqui basta con registrarlo en mclk

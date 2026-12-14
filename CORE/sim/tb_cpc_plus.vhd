@@ -23,7 +23,12 @@ begin
       iorq_i => iorq, wr_i => wr, mem_rd_i => mrd, mem_wr_i => mwr, unlocked_o => unl,
       cart_rd_o => crd, cart_page_o => page, wait_o => open, pages_i => x"0000FFFF",
       fill_tgl_o => open, fill_page_o => open, fill_slot_o => open, fill_done_i => '0',
-      asic_sel_o => asel, asic_q_o => aq,
+      asic_sel_o => asel,
+      m1_i => '0', crtc_hs_i => '0', crtc_vs_i => '0', crtc_row_i => "0000000", crtc_ra_i => "00000",
+      crtc_in_adj_i => '0', ga_int_i => '0', splt_o => open, ssa_o => open, vscroll_o => open,
+      int_o => open, ga_int_off_o => open, ivec_o => open, psg_we_o => open, psg_reg_o => open,
+      psg_data_o => open, dma_req_o => open, dma_addr_o => open, dma_ack_i => '0', dma_data_i => x"0000",
+      disp_i => '1', asic_q_o => aq,
       ce_pix_i => ce, pen_i => pen, red_o => r, green_o => g, blue_o => b);
    p : process
       procedure clks(n : natural) is begin for i in 1 to n loop wait until rising_edge(clk); end loop; end;

@@ -77,8 +77,9 @@ file.
      is copied). Builds M9101 (256 KB) and M9102 (512 KB), waiting for the
      hardware test.
   2. ASIC video: hardware sprites, soft scroll, split screen and
-     programmable interrupts.
-  3. DMA sound.
+     programmable interrupts. Build M9201 (with phase 3 and the second
+     joystick button), waiting for the hardware test.
+  3. DMA sound. In build M9201.
   4. GX4000 (no keyboard, no disk drive) and 464+.
 
 ### Video

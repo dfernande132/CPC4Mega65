@@ -313,6 +313,29 @@ signal plus_unlocked    : std_logic;
 signal plus_cart_rd     : std_logic;
 signal plus_cart_page   : std_logic_vector(3 downto 0);
 signal plus_wait              : std_logic;
+-- v1.5 (M9 fases 2 y 3): interrupciones, pantalla partida, scroll, sprites y DMA del ASIC
+signal mb_m1                  : std_logic;
+signal mb_disp                : std_logic;
+signal mb_ga_int              : std_logic;
+signal mb_crtc_hs             : std_logic;
+signal mb_crtc_vs             : std_logic;
+signal mb_crtc_row            : std_logic_vector(6 downto 0);
+signal mb_crtc_ra             : std_logic_vector(4 downto 0);
+signal mb_crtc_in_adj         : std_logic;
+signal plus_splt              : std_logic_vector(7 downto 0);
+signal plus_ssa               : std_logic_vector(13 downto 0);
+signal plus_vscroll           : std_logic_vector(2 downto 0);
+signal plus_int               : std_logic;
+signal plus_ga_int_off        : std_logic;
+signal plus_ivec              : std_logic_vector(7 downto 0);
+signal plus_psg_we            : std_logic;
+signal plus_psg_reg           : std_logic_vector(3 downto 0);
+signal plus_psg_data          : std_logic_vector(7 downto 0);
+signal plus_dma_req           : std_logic;
+signal plus_dma_addr          : std_logic_vector(15 downto 0);
+signal plus_dma_ack           : std_logic := '0';
+signal plus_dma_data          : std_logic_vector(15 downto 0) := (others => '0');
+signal dma_lo                 : std_logic_vector(7 downto 0) := (others => '0');
 signal plus_asic_sel    : std_logic;
 signal plus_asic_q      : std_logic_vector(7 downto 0);
 signal plus_red         : std_logic_vector(7 downto 0);
@@ -528,6 +551,11 @@ signal mb_kbd_col : std_logic_vector(7 downto 0);
 -- (0=Arriba 1=Abajo 2=Izquierda 3=Derecha 4=Fire1 5=Fire2 6=Fire3) - ver seccion "joysticks"
 signal joy1_cpc   : std_logic_vector(6 downto 0);
 signal joy2_cpc   : std_logic_vector(6 downto 0);
+-- v1.5 (M9): botones 2 y 3 por las lineas POT (ver p_pot_buttons)
+constant C_POT_DELTA : integer := 64;
+signal pot_settle : natural range 0 to G_CLK_HZ / 10 := G_CLK_HZ / 10;
+signal pot_idle   : std_logic_vector(31 downto 0) := (others => '1');
+signal pot_btn    : std_logic_vector(3 downto 0) := (others => '0');   -- 1X 1Y 2X 2Y
 
 -- CPC4MEGA65 M5100: la disquetera fisica (cpc_fdd) y su interfaz con el u765 (ph_*). Ver la
 -- seccion de cpc_fdd mas abajo. Todo lo que habia aqui hasta M5022 (mapa de pistas, mascara de
@@ -570,7 +598,8 @@ signal mb_rom_map : std_logic_vector(255 downto 0);
 -- necesita este ensamblador - margen amplio, no hace falta ir a la par de cada cambio.
 ----------------------------------------------------------------------------------------------
 
-type t_vram_fetch_state is (S_ADDR_EVEN, S_ADDR_ODD, S_CAP_EVEN, S_CAP_ODD);
+type t_vram_fetch_state is (S_ADDR_EVEN, S_ADDR_ODD, S_CAP_EVEN, S_CAP_ODD,
+                            S_DMA_ODD, S_DMA_CAP_EVEN, S_DMA_CAP_ODD);   -- v1.5: DMA del CPC+
 signal vram_fetch_state : t_vram_fetch_state := S_ADDR_EVEN;
 signal vram_word_addr   : std_logic_vector(14 downto 0) := (others => '0');
 signal vram_even_byte   : std_logic_vector(7 downto 0) := (others => '0');
@@ -662,8 +691,29 @@ begin
          fill_done_i  => cart_fill_done_i,
          asic_sel_o   => plus_asic_sel,
          asic_q_o     => plus_asic_q,
+         m1_i         => mb_m1,
+         crtc_hs_i    => mb_crtc_hs,
+         crtc_vs_i    => mb_crtc_vs,
+         crtc_row_i   => mb_crtc_row,
+         crtc_ra_i    => mb_crtc_ra,
+         crtc_in_adj_i => mb_crtc_in_adj,
+         ga_int_i     => mb_ga_int,
+         splt_o       => plus_splt,
+         ssa_o        => plus_ssa,
+         vscroll_o    => plus_vscroll,
+         int_o        => plus_int,
+         ga_int_off_o => plus_ga_int_off,
+         ivec_o       => plus_ivec,
+         psg_we_o     => plus_psg_we,
+         psg_reg_o    => plus_psg_reg,
+         psg_data_o   => plus_psg_data,
+         dma_req_o    => plus_dma_req,
+         dma_addr_o   => plus_dma_addr,
+         dma_ack_i    => plus_dma_ack,
+         dma_data_i   => plus_dma_data,
          ce_pix_i     => cen_16,
          pen_i        => mb_pen,
+         disp_i       => mb_disp,
          red_o        => plus_red,
          green_o      => plus_green,
          blue_o       => plus_blue
@@ -840,7 +890,8 @@ begin
    -- v1.5 (M9): con cartucho manda cpc_plus.vhd: pagina del ASIC, o pagina del cartucho (que
    -- sale de la BRAM de la ROM alta, rom_upper_q, tanto para la ROM baja como para la alta).
    -- El romen del Gate Array no se mira: la ROM baja puede estar en &4000 o en &8000 (RMR2).
-   mb_cpu_din <= u765_dout           when (u765_sel = '1' and io_rd = '1') else
+   mb_cpu_din <= plus_ivec           when (plus_mode = '1' and mb_m1 = '1' and mb_iorq = '1') else  -- v1.5: IM 2
+                 u765_dout           when (u765_sel = '1' and io_rd = '1') else
                  plus_asic_q         when (plus_mode = '1' and plus_asic_sel = '1' and mb_mem_rd = '1') else
                  rom_upper_q         when (plus_mode = '1' and plus_cart_rd = '1') else
                  main_ram_q_a        when (plus_mode = '1' and mb_mem_rd = '1') else
@@ -874,13 +925,32 @@ begin
          -- Orden de bytes: {impar, par} en {15:8, 7:0}, igual que hacia sdram.v en el core
          -- original (escribia el byte par por DQML/data[7:0] y el impar por DQMH/data[15:8],
          -- y leia con "ram_dout <= a[0] ? data[15:8] : data[7:0]").
+         -- v1.5 (M9, fase 3): el DMA de sonido del CPC+ (cpc_plus_dma.vhd) lee una palabra por
+         -- canal y linea de los primeros 64 KB. Se cuela entre dos lecturas de video: la
+         -- direccion del CRTC/GA dura ~64 ciclos y esto son 4 mas.
+         plus_dma_ack <= '0';
          case vram_fetch_state is
             when S_ADDR_EVEN =>
-               vram_word_addr   <= mb_vram_addr;                 -- foto del pedido actual del CRTC/GA
-               -- video siempre lee de los primeros 64KB (bit alto a '0') - ver PORTING-PLAN.md
-               -- seccion 4.5
-               main_ram_addr_b  <= '0' & mb_vram_addr & '0';     -- direccion del byte par
-               vram_fetch_state <= S_ADDR_ODD;
+               if plus_dma_req = '1' and plus_dma_ack = '0' then
+                  main_ram_addr_b  <= '0' & plus_dma_addr(15 downto 1) & '0';
+                  vram_fetch_state <= S_DMA_ODD;
+               else
+                  vram_word_addr   <= mb_vram_addr;              -- foto del pedido actual del CRTC/GA
+                  -- video siempre lee de los primeros 64KB (bit alto a '0') - ver PORTING-PLAN.md
+                  -- seccion 4.5
+                  main_ram_addr_b  <= '0' & mb_vram_addr & '0';  -- direccion del byte par
+                  vram_fetch_state <= S_ADDR_ODD;
+               end if;
+            when S_DMA_ODD =>
+               main_ram_addr_b  <= '0' & plus_dma_addr(15 downto 1) & '1';
+               vram_fetch_state <= S_DMA_CAP_EVEN;
+            when S_DMA_CAP_EVEN =>
+               dma_lo           <= main_ram_q_b;
+               vram_fetch_state <= S_DMA_CAP_ODD;
+            when S_DMA_CAP_ODD =>
+               plus_dma_data    <= main_ram_q_b & dma_lo;        -- {impar, par}: formato Z80
+               plus_dma_ack     <= '1';
+               vram_fetch_state <= S_ADDR_EVEN;
             when S_ADDR_ODD =>
                main_ram_addr_b  <= '0' & vram_word_addr & '1';   -- direccion del byte impar
                vram_fetch_state <= S_CAP_EVEN;
@@ -1130,7 +1200,7 @@ begin
          mreq             => open,
          rd               => mb_rd,
          wr               => mb_wr,
-         m1               => open,
+         m1               => mb_m1,
          ga_ready         => open,
          irq              => '0',
          nmi              => '0',
@@ -1139,7 +1209,22 @@ begin
          plus_mode        => plus_mode,
          plus_wait        => plus_wait,         -- v1.5 (M9): fallo de la cache del cartucho         -- v1.5 (M9), ver cpc_plus.vhd
          plus_unlocked    => plus_unlocked,
-         ga_pen           => mb_pen
+         ga_pen           => mb_pen,
+         ga_disp          => mb_disp,           -- v1.5 (M9 fases 2 y 3), ver cpc_plus.vhd
+         ga_int           => mb_ga_int,
+         crtc_hsync       => mb_crtc_hs,
+         crtc_vsync       => mb_crtc_vs,
+         crtc_row         => mb_crtc_row,
+         crtc_ra          => mb_crtc_ra,
+         crtc_in_adj      => mb_crtc_in_adj,
+         plus_splt        => plus_splt,
+         plus_ssa         => plus_ssa,
+         plus_vscroll     => plus_vscroll,
+         plus_int         => plus_int,
+         plus_ga_int_off  => plus_ga_int_off,
+         plus_psg_we      => plus_psg_we,
+         plus_psg_reg     => plus_psg_reg,
+         plus_psg_data    => plus_psg_data
       ); -- i_amstrad_motherboard
 
    ----------------------------------------------------------------------------------------------
@@ -1161,20 +1246,50 @@ begin
    -- 0=Arriba 1=Abajo 2=Izquierda 3=Derecha 4=Fire1 5=Fire2 6=Fire3. Como aqui partimos de
    -- senales con nombre y no de ese bus, se escribe directamente en el orden del CPC.
    --
-   -- Fire2 y Fire3 se dejan a '0' a proposito (decision del usuario, 2026-09-07): el puerto de
-   -- joystick del MEGA65 solo expone un boton, y sacar un segundo obligaria a interpretar las
-   -- lineas POT, que depende del adaptador concreto. La mayoria de juegos del CPC usan solo
-   -- Fire1; si aparece alguno que necesite Fire2 se revisita con ese caso concreto delante.
+   -- v1.5 (M9): Fire2 y Fire3 por las lineas POT (antes iban a '0', decision de 2026-09-07). Los
+   -- joysticks de dos botones (Sega Master System, Atari 7800, los del Spectrum Next) llevan el
+   -- boton 2 al pin 9 (POTX) y el 3 al pin 5 (POTY), pero no todos igual: unos lo ponen a masa y
+   -- otros a +5 V con una resistencia. Por eso no se mira un nivel fijo: al arrancar (y en cada
+   -- reset del core) se guarda la lectura en reposo de cada POT, y el boton cuenta como pulsado
+   -- cuando la lectura se aleja mas de C_POT_DELTA de ella. Sin nada enchufado no se dispara.
+   -- Lo mismo para el puerto 2. Un raton o un paddle en el puerto darian pulsaciones falsas.
    ----------------------------------------------------------------------------------------------
 
-   joy1_cpc <= "00" &                    -- Fire3, Fire2: sin mapear
+   p_pot_buttons : process (clk_main_i)
+      function away(v, ref : std_logic_vector(7 downto 0)) return std_logic is
+         variable d : integer;
+      begin
+         d := to_integer(unsigned(v)) - to_integer(unsigned(ref));
+         if d > C_POT_DELTA or d < -C_POT_DELTA then
+            return '1';
+         end if;
+         return '0';
+      end function away;
+   begin
+      if rising_edge(clk_main_i) then
+         if pot_settle /= 0 then
+            -- Las lecturas de los POT tardan en asentarse tras el reset: se espera ~100 ms
+            pot_settle <= pot_settle - 1;
+            pot_idle   <= pot1_x_i & pot1_y_i & pot2_x_i & pot2_y_i;
+            pot_btn    <= (others => '0');
+         else
+            pot_btn <= away(pot1_x_i, pot_idle(31 downto 24)) & away(pot1_y_i, pot_idle(23 downto 16)) &
+                       away(pot2_x_i, pot_idle(15 downto 8))  & away(pot2_y_i, pot_idle(7 downto 0));
+         end if;
+         if reset_hard_i = '1' then
+            pot_settle <= G_CLK_HZ / 10;
+         end if;
+      end if;
+   end process p_pot_buttons;
+
+   joy1_cpc <= pot_btn(2) & pot_btn(3) &  -- Fire3 (POTY), Fire2 (POTX)
                (not joy_1_fire_n_i)  &   -- Fire1
                (not joy_1_right_n_i) &
                (not joy_1_left_n_i)  &
                (not joy_1_down_n_i)  &
                (not joy_1_up_n_i);
 
-   joy2_cpc <= "00" &
+   joy2_cpc <= pot_btn(0) & pot_btn(1) &
                (not joy_2_fire_n_i)  &
                (not joy_2_right_n_i) &
                (not joy_2_left_n_i)  &

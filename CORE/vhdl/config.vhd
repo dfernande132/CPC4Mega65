@@ -98,7 +98,8 @@ constant SCR_WELCOME : string :=
    -- release toma el del ultimo milestone que entra. M7002: Espacio descarga cinta, SNA y ROMs.
    -- v1.5: M8001 = modelos 464 / 664 / 6128 (Milestone 8). M9101 = CPC 6128+ fase 1 (cartucho).
    -- M9102 = cartuchos de hasta 512 KB (HyperRAM + cache de paginas).
-   "Status: v1.5 (M9102)\n\n" &
+   -- M9201 = sprites, interrupciones, scroll, pantalla partida y DMA del CPC+; boton 2 del joystick.
+   "Status: v1.5 (M9201)\n\n" &
 
    "Based on MiSTer-devel/Amstrad_MiSTer\n" &
    "Powered by MiSTer2MEGA65,\n" &

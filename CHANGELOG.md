@@ -1,6 +1,36 @@
 CPC4MEGA65 Changelog
 ====================
 
+Version 1.5 (build M9201) - not released yet
+--------------------------------------------
+
+**CPC+ sprites, interrupts and DMA sound (Milestone 9, phases 2 and 3),
+and a second joystick button.** Written before synthesis and hardware
+testing: it describes what the code does.
+
+- Hardware sprites: 16 sprites of 16x16 pixels in 15 colours, with x1/x2/x4
+  zoom in each direction. In front of the screen, behind the border, sprite
+  0 on top. Sprite RAM (`&4000-&4FFF`) and sprite positions can be read back.
+- Programmable raster interrupt (`&6800`), interrupt vector for IM 2
+  (`&6805`) and the DMA interrupts, with DCSR (`&6C0F`).
+- Split screen (`&6801-&6803`) and fine scrolling (`&6804`): horizontal by
+  mode 2 pixels, vertical by lines, and the border mask over the first 16
+  pixels.
+- DMA sound: the three channels read one instruction per line and write
+  the AY registers directly (LOAD, PAUSE, REPEAT/LOOP, INT, STOP).
+- Joystick buttons 2 and 3 on the POTX and POTY lines (pins 9 and 5), for
+  two-button joysticks such as Sega/Atari 7800 pads and the Spectrum Next
+  ones. The idle level is learned at power-on, so a pad that grounds the
+  line and one that pulls it up both work. A mouse or paddle in the port
+  would give false presses.
+- Analogue joystick inputs (`&6808-&680F`) read as "nothing connected".
+- Build check: synthesis stops if the QNICE firmware ROM comes out empty.
+- Code: `CORE/vhdl/cpc_plus_spr.vhd` and `cpc_plus_dma.vhd` (new, written
+  from the public ASIC specification), `cpc_plus.vhd`, and small changes in
+  the submodule (CRTC split screen and counters, Gate Array display flag,
+  AY DMA write port, interrupt masking and vertical scroll in the
+  motherboard). New testbench `CORE/sim/tb_cpc_plus2.vhd`.
+
 Version 1.5 (build M9102) - not released yet
 --------------------------------------------
 

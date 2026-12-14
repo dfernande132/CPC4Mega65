@@ -49,6 +49,14 @@ if {![file exists $rom]} {
    error "CPC4MEGA65: no existe $rom. El firmware QNICE no se ha generado."
 }
 
+# v1.5 (M9101): en un clon nuevo, sin el dist_kit de QNICE (monitor/compile_and_distribute.sh),
+# make_rom.sh ensambla 0 lineas y deja un .rom vacio pero con fecha nueva. El core saldria sin
+# menu. Un firmware real ocupa unos 427 KB.
+if {[file size $rom] < 100000} {
+   error "CPC4MEGA65: $rom ocupa [file size $rom] bytes: el firmware QNICE ha salido vacio.\
+ En un clon nuevo hay que ejecutar antes QNICE/monitor/compile_and_distribute.sh."
+}
+
 foreach fuente [list \
       $m2m_rom_dir/m2m-rom.asm \
       $core_vhdl/mega65.vhd \

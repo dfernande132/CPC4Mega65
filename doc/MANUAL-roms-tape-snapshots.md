@@ -156,5 +156,11 @@ and the machine goes back to the model chosen in the `Model` submenu.
   `python tools/make_plus_cpr.py --page 0 os6128plus.rom --page 1
   basic6128plus.rom --page 3 amsdos.rom -o system6128plus.cpr`. Without page
   2 (Burnin' Rubber) only the BASIC option of the start-up menu works.
-- Phase 1 only: games that use hardware sprites, split screens, raster
-  interrupts or DMA sound will not look or sound right yet.
+- Hardware sprites, split screen, fine scrolling, programmable raster
+  interrupts and DMA sound are supported from build M9201. The GX4000 and
+  the 464+ are not modelled yet.
+- To boot the 6128+ start-up menu you need the real system cartridge: the
+  F1/F2 menu lives on its page 2, together with Burnin' Rubber.
+- Two-button joysticks: button 2 is read from pin 9 (POTX) and button 3
+  from pin 5 (POTY). Plug the joystick in before switching on: the core
+  learns the idle level of those lines at power-on.

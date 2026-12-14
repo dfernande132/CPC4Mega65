@@ -880,10 +880,12 @@ begin
          joy_2_right_n_i      => main_joy_2_right_n_i,
          joy_2_fire_n_i       => main_joy_2_fire_n_i,
 
-         pot1_x_i             => main_pot1_x_i,
-         pot1_y_i             => main_pot1_y_i,
-         pot2_x_i             => main_pot2_x_i,
-         pot2_y_i             => main_pot2_y_i
+         -- CPC4MEGA65 v1.5 (M9): las lineas POT llevan los botones 2 y 3 (main.vhd). El framework
+         -- intercambia los joysticks con "Flip joystick ports" pero no los POT: se hace aqui.
+         pot1_x_i             => main_pot2_x_i when main_osm_control_i(C_MENU_FLIP_JOYS) = '1' else main_pot1_x_i,
+         pot1_y_i             => main_pot2_y_i when main_osm_control_i(C_MENU_FLIP_JOYS) = '1' else main_pot1_y_i,
+         pot2_x_i             => main_pot1_x_i when main_osm_control_i(C_MENU_FLIP_JOYS) = '1' else main_pot2_x_i,
+         pot2_y_i             => main_pot1_y_i when main_osm_control_i(C_MENU_FLIP_JOYS) = '1' else main_pot2_y_i
       ); -- i_main
 
    ---------------------------------------------------------------------------------------------
