@@ -1,8 +1,18 @@
 CPC4MEGA65 Changelog
 ====================
 
-Version 1.5 (build M9204) - not released yet
+Version 1.5 (build M9205) - not released yet
 --------------------------------------------
+
+M9205 (in progress, not built yet):
+
+**F2, F4, F6 and F8 now reach the CPC.** On the MEGA65 they are Shift + F1,
+F3, F5 and F7; the core passed them as Shift + f1 (and so on), so the 6128+
+menu could only start BASIC. With Shift held, those keys now give the even
+CPC keypad keys (f2, f4, f6, f8) without Shift. F2 in the 6128+ menu starts
+Burnin' Rubber.
+
+M9204:
 
 M9204:
 
