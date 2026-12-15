@@ -1,8 +1,21 @@
 CPC4MEGA65 Changelog
 ====================
 
-Version 1.5 (build M9205) - not released yet
+Version 1.5 (build M9206) - not released yet
 --------------------------------------------
+
+M9206:
+
+**Cartridge pages read from HyperRAM are no longer corrupted.** Pages 16-31 of
+big cartridges (and every page of the system cartridge in the "CPC 6128 Plus"
+model) are copied from HyperRAM into the page cache in bursts of 64 words.
+Vivado put the burst buffer in a block RAM with a registered read, so the
+first byte of every burst came from the previous burst. Code read from those
+pages was broken: the "CPC 6128 Plus" model hung on its blue and grey screen
+and ALCON 2020 froze on a red screen. The buffer is now kept in LUTs.
+
+The last byte of the system cartridge is no longer lost when HyperRAM makes
+QNICE wait during the automatic load.
 
 M9205:
 

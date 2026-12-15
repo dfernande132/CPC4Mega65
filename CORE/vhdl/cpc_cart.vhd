@@ -218,6 +218,12 @@ architecture synthesis of cpc_cart is
    signal f_burst            : unsigned(7 downto 0) := (others => '0');
    type t_buf is array (0 to C_BURST - 1) of std_logic_vector(15 downto 0);
    signal f_buf              : t_buf;
+   -- M9206: SIEMPRE en LUTs. Vivado la metia en una BRAM (lectura registrada, READ_FIRST): al
+   -- leer la palabra que acababa de llegar en ese mismo flanco salia la anterior, asi que el
+   -- primer byte de cada rafaga de 64 palabras era basura. En el MEGA65 los rellenos desde la
+   -- HyperRAM traian codigo roto (modelo Plus y ALCON); en GHDL no se ve.
+   attribute ram_style : string;
+   attribute ram_style of f_buf : signal is "distributed";
    signal f_wr_idx           : natural range 0 to C_BURST := 0;   -- palabras recibidas
    signal f_rd_idx           : natural range 0 to C_BURST := 0;   -- palabras escritas
    signal f_hi               : std_logic := '0';                  -- byte alto de la palabra
@@ -510,8 +516,11 @@ begin
 
    -- Escritura del fichero tal cual en la HyperRAM (como cpc_tape.vhd). Solo escrituras, y
    -- solo mientras se carga: el relleno usa el mismo camino el resto del tiempo.
+   -- El de sistema (carga automatica, sin CSR) se escribe siempre: su ultimo byte acaba la carga
+   -- (status pasa a OK) en el primer ciclo de su escritura, y si la HyperRAM tiene a QNICE en
+   -- espera, cortar aqui el ce perdia ese byte (M9206).
    q_hr_ce         <= sel_any and qnice_ce_i and qnice_we_i and is_data and not is_csr
-                      when status(cur) = C_REQ_LDNG and pos < C_MAX_FILE(cur) else '0';
+                      when (status(cur) = C_REQ_LDNG or cur = 1) and pos < C_MAX_FILE(cur) else '0';
    q_hr_addr       <= std_logic_vector(("000000000000" & unsigned(qnice_addr_i(19 downto 1))) +
                                        ("0000000000" & unsigned(G_SYS_BASE_ADDRESS)))
                       when cur = 1 else

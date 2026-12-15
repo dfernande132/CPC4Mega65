@@ -102,7 +102,7 @@ constant SCR_WELCOME : string :=
    -- M9203 = modelo "CPC 6128 Plus" con el cartucho de sistema cargado al arrancar.
    -- M9204 = el AY arranca con R7 = 0 (los cartuchos veian todas las teclas pulsadas).
    -- M9202 = DCSR bit 7 = el ultimo reconocimiento fue raster; PRI al empezar el HSYNC.
-   "Status: v1.5 (M9205)\n\n" &
+   "Status: v1.5 (M9206)\n\n" &
 
    "Based on MiSTer-devel/Amstrad_MiSTer\n" &
    "Powered by MiSTer2MEGA65,\n" &
