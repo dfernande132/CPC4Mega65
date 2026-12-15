@@ -8,10 +8,11 @@ based on the
 core (`T80pa` Z80 CPU, `ga40010` gate array, `UM6845R` CRTC, `YM2149` PSG,
 `i8255` PPI, `u765` uPD765 floppy controller).
 
-**Current status: version 1.2, for MEGA65 R3 and R6.**
+**Current status: version 1.4, for MEGA65 R3 and R6.**
 
 The CPC 6128 boots end-to-end on real MEGA65 hardware with working keyboard,
-video, sound, joystick, and two `.DSK` disk drives. What makes this port
+video, sound, joystick, two `.DSK` disk drives, `.CDT` tapes, `.SNA` snapshots
+and expansion ROMs. What makes this port
 unusual is that **the MEGA65's internal 3.5" floppy drive works as a real CPC
 drive**. Since version 1.2 it is a drive in the literal sense: the CPC's disk
 controller asks it for each sector as it needs it, and every write is on the
@@ -76,7 +77,8 @@ Feature overview
   could not find rather than failing silently.
 - **Expansion ROMs** (1.4): the OS and all 16 upper ROM banks can be loaded
   from the menu, and `rom01.rom` ... `rom15.rom` in `/cpc4mega65/` are loaded
-  at power-on if present.
+  at power-on if present. Space on a menu line removes what was loaded; `OS`,
+  BASIC and AMSDOS then go back to the 6128 ROMs.
 - **Tapes and snapshots** (1.4): `.CDT` tapes play at real speed through the
   CPC's own loader (`|TAPE`, `RUN"`), and `.SNA` snapshots start instantly.
   See [`doc/MANUAL-roms-tape-snapshots.md`](doc/MANUAL-roms-tape-snapshots.md).
@@ -174,7 +176,6 @@ a flux-level copier and is on the roadmap.
 - The 464 and 664 (1.5) need their own ROM files on the SD card
   (`os464.rom`, `basic464.rom`, `os664.rom`, `basic664.rom`); without them
   they start with the 6128 ROMs. The CPC+ and GX4000 are on the roadmap.
-- No tape support yet; see `ROADMAP.md`.
 - **Comments in the source refer to `DECISIONES.md`, which is not here.** It is
   a day-by-day development log kept outside this repository and deliberately
   not published. Where a decision matters to someone reading the code, the

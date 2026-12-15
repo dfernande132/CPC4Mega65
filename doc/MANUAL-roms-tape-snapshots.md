@@ -10,9 +10,7 @@ To **remove** a tape, snapshot or ROM, move to its line in the menu and press
 **Space**. The line shows `<Load>` again. Return on a line always opens the file
 browser, so that a new file can replace the old one directly.
 
-> **Status:** written before the first hardware test of 1.4. If something here
-> does not match what the core does, the core is right and this page is wrong:
-> please report it.
+> If something here does not match what the core does, please report it.
 
 Tape
 ----

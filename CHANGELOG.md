@@ -4,8 +4,8 @@ CPC4MEGA65 Changelog
 Version 1.5 (build M8001) - not released yet
 --------------------------------------------
 
-**CPC 464 and 664.** Milestone 8, the first half of version 1.5. Written
-before synthesis and hardware testing: it describes what the code does.
+**CPC 464 and 664.** Milestone 8, the first half of version 1.5. Both boards
+meet timing (R6 and R3) and a first test on MEGA65 hardware went well.
 
 - New `Model` submenu: `CPC 6128` (default), `CPC 664`, `CPC 464` and
   `CPC 464+DDI-1` (a 464 with its disc interface, so with AMSDOS). Changing
@@ -26,12 +26,12 @@ before synthesis and hardware testing: it describes what the code does.
 - The menu grows to 70 lines: the `m2mcfg` of 1.4 is ignored and the release
   needs its new 70-byte `m2mcfg`.
 
-Version 1.4 (build M7002) - not released yet
---------------------------------------------
+Version 1.4 (build M7002)
+-------------------------
 
-**Expansion ROMs, cassette tapes and snapshots.** Milestones 6 and 7. This
-entry is written before the first synthesis and hardware test; it describes
-what the code does, not what has been verified on a MEGA65.
+**Expansion ROMs, cassette tapes and snapshots.** Milestones 6 and 7. Tested
+on MEGA65 hardware: expansion ROMs, snapshots and removing loaded files from
+the menu. Both boards meet timing (R6 and R3).
 
 ### ROMs (Milestone 6, issue #1)
 
