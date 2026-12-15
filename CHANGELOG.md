@@ -4,7 +4,14 @@ CPC4MEGA65 Changelog
 Version 1.5 (build M9205) - not released yet
 --------------------------------------------
 
-M9205 (in progress, not built yet):
+M9205:
+
+**Burnin' Rubber no longer goes black when the race starts.** With the
+cartridge's lower ROM moved to `&4000` or `&8000` (RMR2) and switched on, the
+MMU still followed the Gate Array's own ROM enable and read RAM at
+`&0000-&3FFF` from the wrong address, so the Z80 ran into zeros. In Plus
+mode the MMU now ignores the Gate Array ROM enable; the ASIC decides where
+the ROMs are.
 
 **F2, F4, F6 and F8 now reach the CPC.** On the MEGA65 they are Shift + F1,
 F3, F5 and F7; the core passed them as Shift + f1 (and so on), so the 6128+
