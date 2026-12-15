@@ -88,20 +88,55 @@ SUBMENU_SUMMARY XOR     R8, R8                  ; R8 = 0 = no custom string
 ; directorio /cpc4mega65. El nombre llega ya en mayusculas, asi que se compara con ".DSK".
 ; Los EDSK usan la misma extension .dsk (lo que cambia es la cabecera del fichero, "E" en vez
 ; de "M", que distingue el propio u765 - u765.sv:424-427), asi que un solo filtro cubre los dos
-; formatos. En cualquier otro contexto no se filtra nada.
+;  R11: v1.4: SF_CONTEXT_DATA = ID de grupo de la linea del menu que abrio el navegador
+; formatos. v1.4: al cargar desde una linea LOAD_ROM se filtra segun esa linea (.CDT/.TZX,
+; .SNA o .ROM/.BIN). En cualquier otro contexto no se filtra nada.
 FILTER_FILES    INCRB
 
                 CMP     1, R9                   ; los directorios no se filtran nunca
                 RBRA    _FFILES_SHOW, Z
 
                 CMP     CTX_MOUNT_DISKIMG, R10  ; contexto: montar imagen de disco?
-                RBRA    _FFILES_SHOW, !Z        ; no: no filtrar
+                RBRA    _FFILES_ROM, !Z         ; no: a lo mejor es una carga de ROM
 
                 MOVE    CPC_IMGFILE_DSK, R9
                 RSUB    M2M$CHK_EXT, 1
                 RBRA    _FFILES_SHOW, C         ; es un .DSK: mostrarlo
+                RBRA    _FFILES_HIDE, 1         ; no lo es: ocultarlo
 
-                MOVE    1, R8                   ; no lo es: ocultarlo
+                ; v1.4: las lineas OPTM_G_LOAD_ROM del menu (cinta, snapshot y las 17
+                ; ROMs). R11 es el ID de grupo de la linea elegida (SF_CONTEXT_DATA, lo pone
+                ; OPTM_CB_SEL en M2M/rom/options.asm antes de abrir el navegador), y los IDs
+                ; los exporta make_rom.sh desde config.vhd como CPC_GRP_*.
+_FFILES_ROM     CMP     CTX_LOAD_ROM, R10
+                RBRA    _FFILES_SHOW, !Z        ; otro contexto: no filtrar
+
+                CMP     CPC_GRP_TAPE, R11       ; cinta: .CDT (y .TZX, mismo formato)
+                RBRA    _FFILES_SNA, !Z
+                MOVE    CPC_IMGFILE_CDT, R9
+                RSUB    M2M$CHK_EXT, 1
+                RBRA    _FFILES_SHOW, C
+                MOVE    CPC_IMGFILE_TZX, R9
+                RSUB    M2M$CHK_EXT, 1
+                RBRA    _FFILES_SHOW, C
+                RBRA    _FFILES_HIDE, 1
+
+_FFILES_SNA     CMP     CPC_GRP_SNA, R11        ; snapshot: .SNA
+                RBRA    _FFILES_ROMS, !Z
+                MOVE    CPC_IMGFILE_SNA, R9
+                RSUB    M2M$CHK_EXT, 1
+                RBRA    _FFILES_SHOW, C
+                RBRA    _FFILES_HIDE, 1
+
+                ; Cualquier otra linea LOAD_ROM es una ROM (OS o banco alto): .ROM y .BIN
+_FFILES_ROMS    MOVE    CPC_IMGFILE_ROM, R9
+                RSUB    M2M$CHK_EXT, 1
+                RBRA    _FFILES_SHOW, C
+                MOVE    CPC_IMGFILE_BIN, R9
+                RSUB    M2M$CHK_EXT, 1
+                RBRA    _FFILES_SHOW, C
+
+_FFILES_HIDE    MOVE    1, R8                   ; ocultar
                 RBRA    _FFILES_RET, 1
 
 _FFILES_SHOW    XOR     R8, R8                  ; R8 = 0 = do not filter file
@@ -441,6 +476,12 @@ CUSTOM_MSG      XOR     R8, R8
 ; CPC4MEGA65 (M2): extension de imagen de disco, usada por FILTER_FILES. Vale tanto para DSK
 ; estandar como para EDSK: los dos usan .dsk y se distinguen por la cabecera del fichero.
 CPC_IMGFILE_DSK .ASCII_W ".DSK"
+; v1.4: cinta, snapshot y ROMs (FILTER_FILES, segun la linea del menu)
+CPC_IMGFILE_CDT .ASCII_W ".CDT"
+CPC_IMGFILE_TZX .ASCII_W ".TZX"
+CPC_IMGFILE_SNA .ASCII_W ".SNA"
+CPC_IMGFILE_ROM .ASCII_W ".ROM"
+CPC_IMGFILE_BIN .ASCII_W ".BIN"
 
 ; This needs to be the last thing before the "Variables" sections starts
 END_OF_ROM      .DW 0
@@ -488,7 +529,13 @@ CORE_IO_PEND    .BLOCK 1
 ; los mismos 256 words se restan de HEAP_SIZE mas abajo, que es lo que pide el comentario
 ; original. Cada word que se le da a este heap se lo quita al explorador de ficheros, asi que
 ; no conviene pasarse.
-MENU_HEAP_SIZE  .EQU 1280
+;
+; v1.4: 1280 -> 2048. El menu pasa a 61 lineas y, sobre todo, hay 19 lineas LOAD_ROM (cinta,
+; snapshot, OS y 16 bancos), cada una con su buffer de OPTM_DX+2 words para el "%s":
+;     estructura = 19 + 745 + 1 + 4*61 + 1 = 1010
+;     demanda    = (23 + 2) * (2 vdrives + 3 submenus + 19 ROMs + 1) = 625
+; Total 1635: con 2048 quedan 413 de margen. Los 768 words salen de HEAP_SIZE, como arriba.
+MENU_HEAP_SIZE  .EQU 2048
 
 #ifndef RELEASE
 
@@ -496,14 +543,14 @@ MENU_HEAP_SIZE  .EQU 1280
 ; this needs to be the last variable before the monitor variables as it is
 ; only defined as "BLOCK 1" to avoid a large amount of null-values in
 ; the ROM file
-HEAP_SIZE       .EQU 5888                       ; M5003b: 7168 - 1280 = 5888
+HEAP_SIZE       .EQU 5120                       ; v1.4: 7168 - 2048 = 5120
 HEAP            .BLOCK 1
 
 ; in RELEASE mode: 28k of heap which leads to a better user experience when
 ; it comes to folders with a lot of files
 #else
 
-HEAP_SIZE       .EQU 28416                      ; M5003b: 29696 - 1280 = 28416
+HEAP_SIZE       .EQU 27648                      ; v1.4: 29696 - 2048 = 27648
 HEAP            .BLOCK 1
 
 ; The monitor variables use 22 words, round to 32 for being safe and subtract

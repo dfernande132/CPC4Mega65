@@ -8,10 +8,11 @@ based on the
 core (`T80pa` Z80 CPU, `ga40010` gate array, `UM6845R` CRTC, `YM2149` PSG,
 `i8255` PPI, `u765` uPD765 floppy controller).
 
-**Current status: version 1.2, for MEGA65 R3 and R6.**
+**Current status: version 1.4, for MEGA65 R3 and R6.**
 
 The CPC 6128 boots end-to-end on real MEGA65 hardware with working keyboard,
-video, sound, joystick, and two `.DSK` disk drives. What makes this port
+video, sound, joystick, two `.DSK` disk drives, `.CDT` tapes, `.SNA` snapshots
+and expansion ROMs. What makes this port
 unusual is that **the MEGA65's internal 3.5" floppy drive works as a real CPC
 drive**. Since version 1.2 it is a drive in the literal sense: the CPC's disk
 controller asks it for each sector as it needs it, and every write is on the
@@ -45,7 +46,7 @@ booting off a real disk - `61K TPA, 2 disc drives`.
 Documentation
 -------------
 
-Two guides come with the core. They live in `doc/` here, and are attached to
+Three guides come with the core. They live in `doc/` here, and are attached to
 the release as well so you can keep them next to the core on the SD card:
 
 - **[`doc/GETTING-STARTED.md`](doc/GETTING-STARTED.md)** - read this one first
@@ -59,6 +60,8 @@ the release as well so you can keep them next to the core on the SD card:
 - **[`doc/MANUAL-floppy.md`](doc/MANUAL-floppy.md)** - the manual for the real
   floppy drive: which disks it will accept (720K DD), how to switch it on, what
   the two menu actions do, and what the drive LED is telling you.
+- **[`doc/MANUAL-roms-tape-snapshots.md`](doc/MANUAL-roms-tape-snapshots.md)** -
+  expansion ROMs, `.CDT` tapes and `.SNA` snapshots (version 1.4).
 
 Feature overview
 ----------------
@@ -71,6 +74,13 @@ Feature overview
   `amsdos.rom` - and does not boot without them. They are Amstrad firmware and
   are not mine to distribute. If one is missing, the core names the file it
   could not find rather than failing silently.
+- **Expansion ROMs** (1.4): the OS and all 16 upper ROM banks can be loaded
+  from the menu, and `rom01.rom` ... `rom15.rom` in `/cpc4mega65/` are loaded
+  at power-on if present. Space on a menu line removes what was loaded; `OS`,
+  BASIC and AMSDOS then go back to the 6128 ROMs.
+- **Tapes and snapshots** (1.4): `.CDT` tapes play at real speed through the
+  CPC's own loader (`|TAPE`, `RUN"`), and `.SNA` snapshots start instantly.
+  See [`doc/MANUAL-roms-tape-snapshots.md`](doc/MANUAL-roms-tape-snapshots.md).
 - **Disk drives**: two virtual drives, `Drive A:` and `Drive B:`, each able to
   mount a `.DSK` or `.EDSK` image from the SD card, exactly like any other
   MiSTer2MEGA65 core.
@@ -163,7 +173,9 @@ a flux-level copier and is on the roadmap.
   model the 6128's output stage either. Doing it properly means deriving the
   coefficients from the real hardware, which is on the roadmap.
 - Only the CPC **6128** is implemented. The 464 and 664 are on the roadmap.
-- No tape support yet; see `ROADMAP.md`.
+  Until then, **snapshots taken on a 464 or 664 need that machine's OS and
+  BASIC** loaded in the `ROMs` submenu first, or most of them reset the CPC
+  (see the ROMs/tape/snapshots manual).
 - **Comments in the source refer to `DECISIONES.md`, which is not here.** It is
   a day-by-day development log kept outside this repository and deliberately
   not published. Where a decision matters to someone reading the code, the

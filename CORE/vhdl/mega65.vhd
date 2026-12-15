@@ -272,40 +272,55 @@ signal main_rst               : std_logic;
 -- CPC4MEGA65 (M4032): la disquetera fisica se muda a un submenu, asi que todo lo suyo baja y
 -- "Swap joystick ports" queda por detras. Comprobado con el script de indices del scratchpad,
 -- que cruza cada constante con el TEXTO de la linea que direcciona.
-constant C_MENU_FLOPPY_OFF     : natural := 10;    -- radio: la disquetera no se usa
-constant C_MENU_FLOPPY_A       : natural := 11;
-constant C_MENU_FLOPPY_B       : natural := 12;
-constant C_MENU_FLOPPY_FMT     : natural := 14;
-constant C_MENU_FLOPPY_COPY    : natural := 15;   -- M4034: copiar la imagen de la OTRA unidad al disquete
+-- v1.4: Tape:/Snapshot: (lineas 6 y 7) entran en el menu principal, la disquetera baja +2,
+-- y el submenu de ROMs (lineas 20..41) empuja todo lo demas +22 (+24 en total), mas la
+-- linea nueva "Tape sound" (44) detras de "Swap joystick ports".
+constant C_MENU_FLOPPY_OFF     : natural := 12;    -- radio: la disquetera no se usa
+constant C_MENU_FLOPPY_A       : natural := 13;
+constant C_MENU_FLOPPY_B       : natural := 14;
+constant C_MENU_FLOPPY_FMT     : natural := 16;
+constant C_MENU_FLOPPY_COPY    : natural := 17;   -- M4034: copiar la imagen de la OTRA unidad al disquete
 -- M5101 (v1.2): fuera C_MENU_FLOPPY_DUMP (y su linea, 17, con el separador): todo lo que venia
 -- detras baja 2. La linea 35 nueva es solo texto (la version) y no tiene constante.
-constant C_MENU_FLIP_JOYS      : natural := 19;
-constant C_MENU_HDMI_16_9_50   : natural := 24;
-constant C_MENU_HDMI_4_3_50    : natural := 25;
-constant C_MENU_HDMI_5_4_50    : natural := 26;
-constant C_MENU_CRT_EMULATION  : natural := 30;
-constant C_MENU_HDMI_ZOOM      : natural := 31;
-constant C_MENU_IMPROVE_AUDIO  : natural := 32;
+constant C_MENU_FLIP_JOYS      : natural := 43;
+constant C_MENU_TAPE_SOUND     : natural := 44;   -- v1.4
+constant C_MENU_HDMI_16_9_50   : natural := 49;
+constant C_MENU_HDMI_4_3_50    : natural := 50;
+constant C_MENU_HDMI_5_4_50    : natural := 51;
+constant C_MENU_CRT_EMULATION  : natural := 55;
+constant C_MENU_HDMI_ZOOM      : natural := 56;
+constant C_MENU_IMPROVE_AUDIO  : natural := 57;
 -- M5013: MENU 1.1. OPTM_SIZE 37. Desaparecen "Read disk now", "WRITE BACK TO DISK", "Auto
 -- write-back" y el submenu de pruebas de M5. El firmware (m2m-rom.asm) todavia referencia
 -- CPC_OSM_FLOPPY_TEST y CPC_OSM_FLOPPY_WB, que make_rom.sh genera a partir de ESTAS constantes:
 -- se dejan como ALIAS de FMT y COPY, para que desmarcar "la accion que ya no existe" sea
 -- desmarcar una que si existe y no haga dano (nunca se activan: ningun bit del core las pone).
 -- NO LEER con main_osm_control_i: valen lo mismo que FMT/COPY.
-constant C_MENU_FLOPPY_TEST    : natural := 14;   -- alias de FMT (solo para el firmware)
-constant C_MENU_FLOPPY_WB      : natural := 15;   -- alias de COPY (solo para el firmware)
+constant C_MENU_FLOPPY_TEST    : natural := 16;   -- alias de FMT (solo para el firmware)
+constant C_MENU_FLOPPY_WB      : natural := 17;   -- alias de COPY (solo para el firmware)
 
 ---------------------------------------------------------------------------------------------
--- CPC4MEGA65 M1A: senales QNICE para las dos ROMs de arranque (ver main.vhd)
+-- CPC4MEGA65 v1.4: ROMs (M6), snapshot y cinta (M7)
 ---------------------------------------------------------------------------------------------
 
-signal qnice_rom_os_we        : std_logic;
-signal qnice_rom_os_data_o    : std_logic_vector(7 downto 0);
-signal qnice_rom_basic_we     : std_logic;
-signal qnice_rom_basic_data_o : std_logic_vector(7 downto 0);
--- CPC4MEGA65 M2: AMSDOS (ROM alta banco 7) - sin ella no hay comandos de disco en el CPC
-signal qnice_rom_amsdos_we     : std_logic;
-signal qnice_rom_amsdos_data_o : std_logic_vector(7 downto 0);
+-- ROMs: un solo dispositivo logico en main.vhd (cpc_roms.vhd) con 17 huecos: 0..15 son los
+-- bancos altos y 16 el OS. El decodificador de abajo traduce el ID de dispositivo a hueco.
+signal qnice_rom_sel          : std_logic;
+signal qnice_rom_slot         : std_logic_vector(4 downto 0);
+signal qnice_rom_data         : std_logic_vector(15 downto 0);
+
+signal qnice_sna_sel          : std_logic;
+signal qnice_sna_data         : std_logic_vector(15 downto 0);
+signal qnice_sna_wait         : std_logic;
+
+signal qnice_tape_sel         : std_logic;
+signal qnice_tape_data        : std_logic_vector(15 downto 0);
+signal qnice_tape_wait        : std_logic;
+
+signal main_tape_read         : std_logic;
+signal main_tape_running      : std_logic;
+signal main_tape_motor        : std_logic;
+signal main_tape_rewind       : std_logic;
 
 ---------------------------------------------------------------------------------------------
 -- CPC4MEGA65 M2: disquetera .DSK/EDSK (vdrives + buffers de imagen + lado SD del u765)
@@ -448,12 +463,50 @@ signal qnice_sd_buff_din_arr  : vd_vec_array(C_VDNUM - 1 downto 0)(DW downto 0);
 
 begin
 
-   hr_core_write_o      <= '0';
-   hr_core_read_o       <= '0';
-   hr_core_address_o    <= (others => '0');
-   hr_core_writedata_o  <= (others => '0');
-   hr_core_byteenable_o <= (others => '0');
-   hr_core_burstcount_o <= (others => '0');
+   ---------------------------------------------------------------------------------------------
+   -- CPC4MEGA65 v1.4 (M7): casete. La imagen .CDT entera va a la HyperRAM (hasta 4 MB, a
+   -- partir de C_HMAP_TAPE) y tzxplayer la lee de ahi byte a byte. Es el unico usuario del
+   -- puerto hr_core_* del framework.
+   ---------------------------------------------------------------------------------------------
+
+   -- La cinta se rebobina con cualquier reset del CPC (igual que en MiSTer, donde el reset
+   -- del core reinicia tzxplayer) y al cargar una cinta nueva (dentro de cpc_tape).
+   main_tape_rewind <= main_reset_core_i or main_reset_m2m_i;
+
+   i_cpc_tape : entity work.cpc_tape
+      generic map (
+         -- C_HMAP_TAPE esta en unidades de 4K words: direccion de palabra = C_HMAP_TAPE * 4096
+         G_BASE_ADDRESS => C_HMAP_TAPE(9 downto 0) & x"000"
+      )
+      port map (
+         qnice_clk_i          => qnice_clk_i,
+         qnice_rst_i          => qnice_rst_i,
+         qnice_sel_i          => qnice_tape_sel,
+         qnice_addr_i         => qnice_dev_addr_i,
+         qnice_data_i         => qnice_dev_data_i,
+         qnice_ce_i           => qnice_dev_ce_i,
+         qnice_we_i           => qnice_dev_we_i,
+         qnice_data_o         => qnice_tape_data,
+         qnice_wait_o         => qnice_tape_wait,
+
+         main_clk_i           => main_clk,
+         main_rewind_i        => main_tape_rewind,
+         main_motor_i         => main_tape_motor,
+         main_read_o          => main_tape_read,
+         main_running_o       => main_tape_running,
+
+         hr_clk_i             => hr_clk_i,
+         hr_rst_i             => hr_rst_i,
+         hr_write_o           => hr_core_write_o,
+         hr_read_o            => hr_core_read_o,
+         hr_address_o         => hr_core_address_o,
+         hr_writedata_o       => hr_core_writedata_o,
+         hr_byteenable_o      => hr_core_byteenable_o,
+         hr_burstcount_o      => hr_core_burstcount_o,
+         hr_readdata_i        => hr_core_readdata_i,
+         hr_readdatavalid_i   => hr_core_readdatavalid_i,
+         hr_waitrequest_i     => hr_core_waitrequest_i
+      ); -- i_cpc_tape
 
    -- Tristate all expansion port drivers that we can directly control
    -- @TODO: As soon as we support modules that can act as busmaster, we need to become more flexible here
@@ -541,20 +594,25 @@ begin
          reset_hard_i         => main_reset_m2m_i,
          pause_i              => main_pause_core_i,
 
-         -- CPC4MEGA65 M1A: puerto QNICE de las dos ROMs de arranque (ver main.vhd)
+         -- CPC4MEGA65 v1.4: bus QNICE de las ROMs (M6) y del snapshot (M7), ver main.vhd
          qnice_clk_i             => qnice_clk_i,
-         qnice_rom_os_we_i       => qnice_rom_os_we,
-         qnice_rom_os_addr_i     => qnice_dev_addr_i(13 downto 0),
-         qnice_rom_os_data_i     => qnice_dev_data_i(7 downto 0),
-         qnice_rom_os_data_o     => qnice_rom_os_data_o,
-         qnice_rom_basic_we_i    => qnice_rom_basic_we,
-         qnice_rom_basic_addr_i  => qnice_dev_addr_i(13 downto 0),
-         qnice_rom_basic_data_i  => qnice_dev_data_i(7 downto 0),
-         qnice_rom_basic_data_o  => qnice_rom_basic_data_o,
-         qnice_rom_amsdos_we_i   => qnice_rom_amsdos_we,
-         qnice_rom_amsdos_addr_i => qnice_dev_addr_i(13 downto 0),
-         qnice_rom_amsdos_data_i => qnice_dev_data_i(7 downto 0),
-         qnice_rom_amsdos_data_o => qnice_rom_amsdos_data_o,
+         qnice_rst_i             => qnice_rst_i,
+         qnice_dev_addr_i        => qnice_dev_addr_i,
+         qnice_dev_data_i        => qnice_dev_data_i,
+         qnice_dev_ce_i          => qnice_dev_ce_i,
+         qnice_dev_we_i          => qnice_dev_we_i,
+         qnice_rom_sel_i         => qnice_rom_sel,
+         qnice_rom_slot_i        => qnice_rom_slot,
+         qnice_rom_data_o        => qnice_rom_data,
+         qnice_sna_sel_i         => qnice_sna_sel,
+         qnice_sna_data_o        => qnice_sna_data,
+         qnice_sna_wait_o        => qnice_sna_wait,
+
+         -- CPC4MEGA65 v1.4 (M7): casete (el reproductor es i_cpc_tape, aqui arriba)
+         tape_in_i               => main_tape_read,
+         tape_running_i          => main_tape_running,
+         tape_sound_i            => main_osm_control_i(C_MENU_TAPE_SOUND),
+         tape_motor_o            => main_tape_motor,
 
          -- CPC4MEGA65 M2: disquetera. Ojo al reparto de dominios (ver main.vhd y
          -- PORTING-PLAN.md 9.1): main_img_* son de dominio core, qnice_sd_* de dominio QNICE.
@@ -755,33 +813,46 @@ begin
       qnice_dev_data_o     <= x"EEEE";
       qnice_dev_wait_o     <= '0';
 
-      qnice_rom_os_we      <= '0';
-      qnice_rom_basic_we   <= '0';
-      qnice_rom_amsdos_we  <= '0';
+      qnice_rom_sel        <= '0';
+      qnice_rom_slot       <= (others => '0');
+      qnice_sna_sel        <= '0';
+      qnice_tape_sel       <= '0';
 
       qnice_vd_ce          <= '0';
       qnice_vd_we          <= '0';
       qnice_mount_a_we     <= '0';
       qnice_mount_b_we     <= '0';
 
+      -- CPC4MEGA65 v1.4 (M6): los 16 bancos altos ocupan los IDs 0x0110..0x011F, asi que se
+      -- reconocen por los 12 bits altos y el nibble bajo es el numero de banco. Va fuera del
+      -- case porque un case de VHDL no admite rangos sobre std_logic_vector.
+      if qnice_dev_id_i(15 downto 4) = C_DEV_CPC_ROM_BANK_HI then
+         qnice_rom_sel        <= '1';
+         qnice_rom_slot       <= '0' & qnice_dev_id_i(3 downto 0);
+         qnice_dev_data_o     <= qnice_rom_data;
+      end if;
+
       case qnice_dev_id_i is
 
-         -- CPC4MEGA65 M1A: las dos ROMs de arranque, cargadas por el Shell via CRTROM
-         -- (globals.vhd). Direccionamiento byte a byte simple (bus de 8 bits del Z80,
-         -- igual que la RAM plana del C64 - S72/S3.I.1 de la Porting Guide, sin reparto
-         -- par/impar en carriles como necesitan los cores de 16 bits).
+         -- CPC4MEGA65 v1.4 (M6): ROM baja (OS), hueco 16 de cpc_roms.vhd. Cargada por el
+         -- Shell via CRTROM (globals.vhd), al arrancar o desde el submenu de ROMs. El
+         -- dispositivo tiene su propio CSR (ventana 0xFFFF), por eso los datos son de 16 bits.
          when C_DEV_CPC_ROM_OS =>
-            qnice_rom_os_we      <= qnice_dev_we_i;
-            qnice_dev_data_o     <= x"00" & qnice_rom_os_data_o;
+            qnice_rom_sel        <= '1';
+            qnice_rom_slot       <= "10000";
+            qnice_dev_data_o     <= qnice_rom_data;
 
-         when C_DEV_CPC_ROM_BASIC =>
-            qnice_rom_basic_we   <= qnice_dev_we_i;
-            qnice_dev_data_o     <= x"00" & qnice_rom_basic_data_o;
+         -- CPC4MEGA65 v1.4 (M7): snapshot .SNA, directo a la RAM del CPC (cpc_sna.vhd)
+         when C_DEV_CPC_SNA =>
+            qnice_sna_sel        <= '1';
+            qnice_dev_data_o     <= qnice_sna_data;
+            qnice_dev_wait_o     <= qnice_sna_wait;
 
-         -- CPC4MEGA65 M2: AMSDOS (ROM alta banco 7)
-         when C_DEV_CPC_ROM_AMSDOS =>
-            qnice_rom_amsdos_we  <= qnice_dev_we_i;
-            qnice_dev_data_o     <= x"00" & qnice_rom_amsdos_data_o;
+         -- CPC4MEGA65 v1.4 (M7): cinta .CDT, a la HyperRAM (cpc_tape.vhd)
+         when C_DEV_CPC_TAPE =>
+            qnice_tape_sel       <= '1';
+            qnice_dev_data_o     <= qnice_tape_data;
+            qnice_dev_wait_o     <= qnice_tape_wait;
 
          -- CPC4MEGA65 M2: sistema de unidades virtuales (registros de vdrives.vhd)
          when C_VD_DEVICE =>
@@ -811,10 +882,10 @@ begin
    -- Dual Clocks
    ---------------------------------------------------------------------------------------------
 
-   -- CPC4MEGA65: las dos ROMs de arranque (dualport_2clk_ram con puerto QNICE) viven dentro
-   -- de main.vhd en vez de aqui - mismo patron que el Kernal ROM de C64MEGA65
-   -- (CORE/vhdl/main.vhd, puertos qnice_c64rom_*), con las senales QNICE pasadas a traves
-   -- de la entidad main (ver i_main mas arriba y core_specific_devices).
+   -- CPC4MEGA65: las ROMs (cpc_roms.vhd) y el cargador de snapshots (cpc_sna.vhd) viven
+   -- dentro de main.vhd en vez de aqui - mismo patron que el Kernal ROM de C64MEGA65
+   -- (CORE/vhdl/main.vhd, puertos qnice_c64rom_*), con el bus QNICE pasado a traves de la
+   -- entidad main (ver i_main mas arriba y core_specific_devices).
 
    ---------------------------------------------------------------------------------------
    -- CPC4MEGA65 M2: buffers de imagen de disco (RAM solo-QNICE, una por unidad)

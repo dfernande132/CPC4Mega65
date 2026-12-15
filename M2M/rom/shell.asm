@@ -221,9 +221,32 @@ HANDLE_MOUNTING SYSCALL(enter, 1)
                 MOVE    R10, R5                 ; R5: mount mode
 
                 CMP     1, R5                   ; CRT/ROM mode?
-                RBRA    _HM_START_MOUNT, Z      ; yes
+                RBRA    _HM_VDRV, !Z            ; no: virtual drive
+
+                ; M2M-UPSTREAM crtrom-unload (CPC4MEGA65)
+                ; Space (OPTM_KEY_SELALT) on a CRT/ROM line that currently
+                ; has a file loaded unloads it: the STATUS CSR of the device is
+                ; set back to IDLE (the device decides what that means, e.g.
+                ; restore the built-in ROM or stop the tape) and the menu
+                ; shows the default "<Load>" string again. Return, or Space
+                ; on an empty line, opens the file browser as before.
+                CMP     OPTM_KEY_SELALT, R6     ; Space?
+                RBRA    _HM_START_MOUNT, !Z     ; no: load a file
+                MOVE    CRTROM_MAN_LDF, R8      ; loaded?
+                ADD     R7, R8
+                CMP     1, @R8
+                RBRA    _HM_START_MOUNT, !Z     ; no: load a file
+                MOVE    0, @R8                  ; yes: forget the file
+                MOVE    CRTROM_MAN_DEV, R8      ; R8: device id
+                ADD     R7, R8
+                MOVE    @R8, R8
+                MOVE    CRTROM_CSR_STATUS, R9
+                MOVE    CRTROM_CSR_ST_IDLE, R10
+                RSUB    CRTROM_CSR_W, 1         ; unload in hardware
+                RBRA    _HM_SDMOUNTED7, 1       ; redraw menu and exit
 
                 ; we treat already mounted drives differently
+_HM_VDRV        MOVE    R7, R8                  ; restore R8 (drive number)
                 RSUB    VD_MOUNTED, 1           ; C=1: the given drive in R8..
                 RBRA    _HM_MOUNTED, C          ; ..is already mounted
 
