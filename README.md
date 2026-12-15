@@ -92,6 +92,27 @@ Feature overview
 - **Settings**: remembered across power cycles, with one deliberate exception
   (see "Actions are never remembered" below).
 
+Joysticks
+---------
+
+> **Warning: do not plug an original Amstrad CPC, CPC+ or GX4000 joystick
+> or pad straight into the MEGA65.** Amstrad wired its joystick port
+> differently. On the MEGA65, pin 7 is +5 V and pin 8 is ground, while an
+> Amstrad joystick uses pin 7 for fire button 1 and pin 8 as the common
+> line. Pressing button 1 shorts +5 V to ground. It needs a rewired adapter.
+
+Use an Atari/Commodore-style joystick (one button), or a two-button pad that
+puts its second button on pin 9, like a Sega Master System / Mega Drive pad
+(buttons B and C). Version 1.5 reads the second button from the POTX line
+(pin 9) and a third one from POTY (pin 5). In `JOY(0)` the fire button on
+pin 6 gives 16 and the button on pin 9 gives 32, as on a real CPC.
+
+The POT lines are analogue, so the core learns their resting level when it
+starts: plug the pad in **before** switching on, and don't press anything
+while the core boots. Two-button joysticks whose second button is wired in
+parallel with the first one, or only to ground, are not seen. A mouse or a
+paddle in the port gives false presses.
+
 The real floppy drive
 ---------------------
 

@@ -52,12 +52,17 @@ the original porting plan and uses an older numbering (tape there is
   ported into this core's fork; the submodule is not rebased onto it, so
   the disk path of Milestones 2-5 stays as it is. Its licence has to be
   confirmed first. In phases:
-  1. `.CPR` cartridge in HyperRAM (512 KB does not fit in BRAM), Plus MMU,
-     ASIC unlock and the 12-bit palette. Done when the 6128+ boots its
-     cartridge menu.
+  1. `.CPR` cartridge, Plus MMU, ASIC unlock and the 12-bit palette. Done
+     when the 6128+ boots its cartridge menu. Decided with Dani: cartridges
+     up to 512 KB. The file lives in HyperRAM and the expansion ROM BRAM
+     is a 16-page cache (HyperRAM is shared with the HDMI scaler and cannot
+     serve the Z80 in real time, so a missing page pauses the Z80 while it
+     is copied). Builds M9101 (256 KB) and M9102 (512 KB), waiting for the
+     hardware test.
   2. ASIC video: hardware sprites, soft scroll, split screen and
-     programmable interrupts.
-  3. DMA sound.
+     programmable interrupts. Build M9201 (with phase 3 and the second
+     joystick button), waiting for the hardware test.
+  3. DMA sound. In build M9201.
   4. GX4000 (no keyboard, no disk drive) and 464+.
 
 ### Video

@@ -161,29 +161,40 @@ begin
    -- porque ambos ocupan la misma posicion (fila 2, columna 5) en la matriz real del CPC.
    ---------------------------------------------------------------------------------------
    cpc_matrix : process (key_state)
+      variable v_shift, v_fkey : std_logic;
    begin
       key_matrix <= (others => '0');
+
+      -- v1.5 (M9205): en el MEGA65, F2/F4/F6/F8 son Shift + F1/F3/F5/F7. Con Shift, esas teclas
+      -- dan la tecla par del keypad del CPC (f2, f4, f6, f8) y el Shift no llega al CPC. Hace
+      -- falta para el menu del 6128+ (f1 = BASIC, f2 = Burnin' Rubber), que antes solo veia f1.
+      v_shift := key_state(m65_left_shift) or key_state(m65_right_shift);
+      v_fkey  := key_state(m65_f1) or key_state(m65_f3) or key_state(m65_f5) or key_state(m65_f7);
 
       -- Fila 0
       key_matrix(0)  <= key_state(m65_up_crsr);    -- Up
       key_matrix(1)  <= key_state(m65_horz_crsr);  -- Right
       key_matrix(2)  <= key_state(m65_vert_crsr);  -- Down
       key_matrix(3)  <= key_state(m65_f9);         -- F9
-      key_matrix(5)  <= key_state(m65_f3);         -- F3
-      -- bit4 (F6) y bits 6/7 (Enter/. del keypad dedicado del CPC): sin tecla MEGA65, no mapeados
+      key_matrix(5)  <= key_state(m65_f3) and not v_shift;  -- F3
+      key_matrix(4)  <= key_state(m65_f5) and v_shift;      -- F6 (Shift + F5)
+      -- bits 6/7 (Enter/. del keypad dedicado del CPC): sin tecla MEGA65, no mapeados
 
       -- Fila 1
       key_matrix(8)  <= key_state(m65_left_crsr);  -- Left
-      key_matrix(10) <= key_state(m65_f7);         -- F7
-      key_matrix(12) <= key_state(m65_f5);         -- F5
-      key_matrix(13) <= key_state(m65_f1);         -- F1
-      -- bit1 (Copy/Insert del keypad), bit3 (F8), bit6 (F2), bit7 (F0): sin mapear
+      key_matrix(10) <= key_state(m65_f7) and not v_shift;  -- F7
+      key_matrix(11) <= key_state(m65_f7) and v_shift;      -- F8 (Shift + F7)
+      key_matrix(12) <= key_state(m65_f5) and not v_shift;  -- F5
+      key_matrix(13) <= key_state(m65_f1) and not v_shift;  -- F1
+      key_matrix(14) <= key_state(m65_f1) and v_shift;      -- F2 (Shift + F1)
+      -- bit1 (Copy/Insert del keypad), bit7 (F0): sin mapear
 
       -- Fila 2
       key_matrix(18) <= key_state(m65_return);     -- Enter (principal)
-      key_matrix(21) <= key_state(m65_left_shift) or key_state(m65_right_shift); -- Shift
+      key_matrix(20) <= key_state(m65_f3) and v_shift;      -- F4 (Shift + F3)
+      key_matrix(21) <= v_shift and not v_fkey;            -- Shift (no con F1/F3/F5/F7)
       key_matrix(23) <= key_state(m65_ctrl);       -- Ctrl
-      -- bits 1/3/4/6 ([, ], F4, \): simbolos sin tecla MEGA65 dedicada, sin mapear
+      -- bits 1/3/6 ([, ], \): simbolos sin tecla MEGA65 dedicada, sin mapear
 
       -- Fila 3
       key_matrix(24) <= key_state(m65_arrow_up);   -- ^ (potencia en BASIC)

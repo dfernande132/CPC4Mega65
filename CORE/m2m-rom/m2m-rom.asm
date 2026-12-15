@@ -122,8 +122,16 @@ _FFILES_ROM     CMP     CTX_LOAD_ROM, R10
                 RBRA    _FFILES_HIDE, 1
 
 _FFILES_SNA     CMP     CPC_GRP_SNA, R11        ; snapshot: .SNA
-                RBRA    _FFILES_ROMS, !Z
+                RBRA    _FFILES_CART, !Z
                 MOVE    CPC_IMGFILE_SNA, R9
+                RSUB    M2M$CHK_EXT, 1
+                RBRA    _FFILES_SHOW, C
+                RBRA    _FFILES_HIDE, 1
+
+                ; v1.5 (M9): cartucho del CPC+: .CPR
+_FFILES_CART    CMP     CPC_GRP_CART, R11
+                RBRA    _FFILES_ROMS, !Z
+                MOVE    CPC_IMGFILE_CPR, R9
                 RSUB    M2M$CHK_EXT, 1
                 RBRA    _FFILES_SHOW, C
                 RBRA    _FFILES_HIDE, 1
@@ -482,6 +490,8 @@ CPC_IMGFILE_TZX .ASCII_W ".TZX"
 CPC_IMGFILE_SNA .ASCII_W ".SNA"
 CPC_IMGFILE_ROM .ASCII_W ".ROM"
 CPC_IMGFILE_BIN .ASCII_W ".BIN"
+; v1.5 (M9): cartucho del CPC+
+CPC_IMGFILE_CPR .ASCII_W ".CPR"
 
 ; This needs to be the last thing before the "Variables" sections starts
 END_OF_ROM      .DW 0
