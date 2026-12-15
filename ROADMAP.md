@@ -30,36 +30,63 @@ Done
 Next
 ----
 
+The numbering below is the only current one. `.research/PORTING-PLAN.md` is
+the original porting plan and uses an older numbering (tape there is
+"Milestone 5", model selection "Milestone 6"); it is kept as history.
+
+### Version 1.4
+
+- **Milestone 6 - Several ROMs.** The upper ROM banks the 6128 leaves free
+  (1-6 and 8-15) can be loaded from the menu with `.ROM` or `.eXX` files, and
+  the MMU's `rom_map` declares each loaded bank, so `|HELP` and the ROMs'
+  RSX commands work. OS, BASIC and AMSDOS can be replaced too (other
+  languages, patched versions). The slots are remembered between power-ons,
+  without the settings-file problem with action bits listed under
+  "Contributing back". ROMs start in BRAM (14 slots of 16 KB is about 50
+  tiles, and about 134 are free); whether they move to HyperRAM is decided
+  in Milestone 9, which needs HyperRAM anyway. Answers issue #1.
+- **Milestone 7 - Tape (`.CDT`) and snapshots (`.SNA`).** The MiSTer core
+  already carries `tzxplayer.vhd`, and `main.vhd` already has the
+  motherboard's `tape_*` and `sna_*` ports, tied off. The tape image goes in
+  HyperRAM. Snapshots pair naturally with tape because they let a game be
+  started without waiting for a load.
+
+### Version 1.5
+
+- **Milestone 8 - CPC 464 and 664.** Today the core is a fixed 6128. Model
+  selection means different ROMs (the ROM sets from Milestone 6), 64 KB of
+  RAM, and the 464's cassette instead of a disk drive (the tape from
+  Milestone 7). That is why it comes after both.
+- **Milestone 9 - CPC+ (6128+, 464+) and GX4000.** The Plus ASIC and its
+  cartridges. The reference is renaudguerin's Amstrad_MiSTer fork, which
+  already runs Plus and GX4000. Only its Plus modules (`rtl/plus/`) are
+  ported into this core's fork; the submodule is not rebased onto it, so
+  the disk path of Milestones 2-5 stays as it is. Its licence has to be
+  confirmed first. In phases:
+  1. `.CPR` cartridge in HyperRAM (512 KB does not fit in BRAM), Plus MMU,
+     ASIC unlock and the 12-bit palette. Done when the 6128+ boots its
+     cartridge menu.
+  2. ASIC video: hardware sprites, soft scroll, split screen and
+     programmable interrupts.
+  3. DMA sound.
+  4. GX4000 (no keyboard, no disk drive) and 464+.
+
 ### Video
 
 - **50.08 Hz on HDMI.** The CPC runs at its authentic 50.08 Hz and the HDMI
   output at exactly 50.000 Hz, so a frame is dropped every 12.5 seconds.
+- **Aspect ratio in 720p** (issue #2): check whether the M5105 zoom-in
+  already closes it.
 
-### Storage
+### Backlog, no milestone assigned
 
 - **Copying protected originals.** `COPY IMAGE TO DISK` writes 512-byte
   sectors and nothing more. An image only records what a controller
   *returned*, so protected disks need a copier that works on the flux, which
   reads and writes a disk as it is.
-
-- **Milestone 6 - Tape (`.CDT`) and snapshots (`.SNA`).** The MiSTer core
-  already carries `tzxplayer.vhd`. Snapshots pair naturally with tape because
-  they let a game be started without waiting for a load.
-
-### Hardware models
-
-- **Milestone 7 - CPC 464 and 664.** Today the core is a fixed 6128. Model
-  selection means different ROMs, different RAM, and the 464's cassette
-  instead of a disk drive - which is part of why tape comes first.
-
-### Expansion hardware
-
 - **Dandanator** and **PlayCity** are present in the MiSTer core and left out
-  of this port so far. Backlog, no milestone assigned.
-- **Mouse** (AMX / Kempston). Backlog.
-
-### Quality of life
-
+  of this port so far.
+- **Mouse** (AMX / Kempston).
 - **Live status text in the Options menu** while a floppy operation runs.
   Designed and deliberately postponed: the LED already answers "did it work?",
   and adding a second channel that says the same thing is not worth the
