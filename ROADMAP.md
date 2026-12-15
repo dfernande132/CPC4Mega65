@@ -26,6 +26,21 @@ Done
   the in-memory copy, the write-back and the dirty-track map are gone; so
   is the planned "automatic read on insertion", which no longer has anything
   to do. (Version 1.2.)
+- **Milestone 6 - Several ROMs** and **Milestone 7 - Tape (`.CDT`) and
+  snapshots (`.SNA`).** OS and all 16 upper banks loadable from the menu and
+  at power-on, tape played by the MiSTer `tzxplayer` from HyperRAM, `.SNA`
+  versions 1-3. ROM files are `.ROM` or `.BIN`, and ROMs are remembered by
+  copying them to `/cpc4mega65/romNN.rom`, not through the settings file.
+  Answers issue #1. (Version 1.4.)
+- **Milestone 8 - CPC 464 and 664** and **Milestone 9 - CPC 6128+.** A
+  `Model` submenu (6128, 664, 464, 464+DDI-1, 6128 Plus) with optional
+  464/664 ROM files, and the Plus ASIC with `.CPR` cartridges up to 768 KB
+  (HyperRAM plus a 16-page cache in the expansion ROM memory), the
+  4096-colour palette, hardware sprites, split screen, fine scrolling,
+  programmable interrupts and DMA sound. Only the Plus unlock module is
+  taken from renaudguerin's fork; the rest was written from the public ASIC
+  specification. Second and third joystick buttons on the POT lines.
+  (Version 1.5.)
 
 Next
 ----
@@ -34,53 +49,11 @@ The numbering below is the only current one. `.research/PORTING-PLAN.md` is
 the original porting plan and uses an older numbering (tape there is
 "Milestone 5", model selection "Milestone 6"); it is kept as history.
 
-### Version 1.4
+### Later
 
-Implemented, waiting for synthesis and a hardware test (see the 1.4 entry in
-`CHANGELOG.md`). Two details differ from the plan below: ROM files are `.ROM`
-or `.BIN` (with or without an AMSDOS header), and ROMs are remembered between
-power-ons by copying them to `/cpc4mega65/romNN.rom`, not through the settings
-file.
-
-- **Milestone 6 - Several ROMs.** The upper ROM banks the 6128 leaves free
-  (1-6 and 8-15) can be loaded from the menu with `.ROM` or `.eXX` files, and
-  the MMU's `rom_map` declares each loaded bank, so `|HELP` and the ROMs'
-  RSX commands work. OS, BASIC and AMSDOS can be replaced too (other
-  languages, patched versions). The slots are remembered between power-ons,
-  without the settings-file problem with action bits listed under
-  "Contributing back". ROMs start in BRAM (14 slots of 16 KB is about 50
-  tiles, and about 134 are free); whether they move to HyperRAM is decided
-  in Milestone 9, which needs HyperRAM anyway. Answers issue #1.
-- **Milestone 7 - Tape (`.CDT`) and snapshots (`.SNA`).** The MiSTer core
-  already carries `tzxplayer.vhd`, and `main.vhd` already has the
-  motherboard's `tape_*` and `sna_*` ports, tied off. The tape image goes in
-  HyperRAM. Snapshots pair naturally with tape because they let a game be
-  started without waiting for a load.
-
-### Version 1.5
-
-- **Milestone 8 - CPC 464 and 664.** Today the core is a fixed 6128. Model
-  selection means different ROMs (the ROM sets from Milestone 6), 64 KB of
-  RAM, and the 464's cassette instead of a disk drive (the tape from
-  Milestone 7). That is why it comes after both.
-- **Milestone 9 - CPC+ (6128+, 464+) and GX4000.** The Plus ASIC and its
-  cartridges. The reference is renaudguerin's Amstrad_MiSTer fork, which
-  already runs Plus and GX4000. Only its Plus modules (`rtl/plus/`) are
-  ported into this core's fork; the submodule is not rebased onto it, so
-  the disk path of Milestones 2-5 stays as it is. Its licence has to be
-  confirmed first. In phases:
-  1. `.CPR` cartridge, Plus MMU, ASIC unlock and the 12-bit palette. Done
-     when the 6128+ boots its cartridge menu. Decided with Dani: cartridges
-     up to 512 KB. The file lives in HyperRAM and the expansion ROM BRAM
-     is a 16-page cache (HyperRAM is shared with the HDMI scaler and cannot
-     serve the Z80 in real time, so a missing page pauses the Z80 while it
-     is copied). Builds M9101 (256 KB) and M9102 (512 KB), waiting for the
-     hardware test.
-  2. ASIC video: hardware sprites, soft scroll, split screen and
-     programmable interrupts. Build M9201 (with phase 3 and the second
-     joystick button), waiting for the hardware test.
-  3. DMA sound. In build M9201.
-  4. GX4000 (no keyboard, no disk drive) and 464+.
+- **GX4000 and 464+ as their own models.** Their cartridges already run on
+  the 6128+ (version 1.5), so this only matters for the GX4000's lack of
+  keyboard and disc and the 464+'s 64 KB. Low priority.
 
 ### Video
 

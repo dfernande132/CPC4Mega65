@@ -24,6 +24,10 @@ For the 464 and 664 models (version 1.5) you can add `os464.rom` and
 `basic464.rom`, and `os664.rom` and `basic664.rom`, in the same folder. They
 are optional; without them those models use the 6128 ROMs.
 
+For the `CPC 6128 Plus` model, add the 6128+ system cartridge as
+`system_plus.cpr` (the 128 KB `.cpr` from CPCWiki's Plus System Cartridge
+page). It is optional too; without it that model is a plain 6128.
+
 If one of the three files above is missing the core will not boot, and it tells you *which* file it
 could not find. Read the filename on that screen rather than guessing.
 
@@ -40,6 +44,10 @@ SD card, then in the core's Options menu (the **Help** key) choose
 `Drive A:` and pick the file.
 
 **Where to find `.DSK` files:** https://archive.org/download/AmstradCPCGameCollectionByGhostware
+
+The core also plays **`.CDT`** tapes (menu `Tape:`, then type `|TAPE` and
+`RUN"`) and starts **`.SNA`** snapshots instantly (menu `Snapshot:`). See
+`MANUAL-roms-tape-snapshots.md`.
 
 ---
 
