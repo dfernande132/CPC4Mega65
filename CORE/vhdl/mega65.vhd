@@ -320,6 +320,8 @@ signal main_model             : std_logic_vector(1 downto 0);   -- v1.5 (M8)
 signal main_model_plus        : std_logic;                      -- M9203: "CPC 6128 Plus" (6128 + cartucho de sistema)
 signal main_cart_cold         : std_logic;
 signal qnice_syscart_sel      : std_logic;
+signal qnice_dan_sel          : std_logic;                      -- v1.6: ROM del Dandanator
+signal main_cart_dan          : std_logic;
 signal qnice_rom_data         : std_logic_vector(15 downto 0);
 
 signal qnice_sna_sel          : std_logic;
@@ -577,6 +579,7 @@ begin
          qnice_rst_i          => qnice_rst_i,
          qnice_sel_i          => qnice_cart_sel,
          qnice_sys_sel_i      => qnice_syscart_sel,
+         qnice_dan_sel_i      => qnice_dan_sel,
          qnice_addr_i         => qnice_dev_addr_i,
          qnice_data_i         => qnice_dev_data_i,
          qnice_ce_i           => qnice_dev_ce_i,
@@ -591,11 +594,13 @@ begin
          unload_o             => qnice_cart_unload,
          loading_o            => qnice_cart_loading,
          plus_o               => qnice_cart_plus,
+         dan_o                => open,
 
          main_clk_i           => main_clk,
          main_sys_mode_i      => main_model_plus,
          main_pages_o         => main_cart_pages,
          main_cold_o          => main_cart_cold,
+         main_dan_o           => main_cart_dan,
          main_fill_tgl_i      => main_cart_fill_tgl,
          main_fill_page_i     => main_cart_fill_page,
          main_fill_slot_i     => main_cart_fill_slot,
@@ -779,6 +784,7 @@ begin
          cart_fill_page_o        => main_cart_fill_page,
          cart_fill_slot_o        => main_cart_fill_slot,
          cart_fill_done_i        => main_cart_fill_done,
+         cart_dan_i              => main_cart_dan,      -- v1.6: Dandanator
 
          -- CPC4MEGA65 v1.5 (M8): modelo (radio del submenu "Model")
          model_i                 => main_model,
@@ -998,6 +1004,7 @@ begin
       qnice_tape_sel       <= '0';
       qnice_cart_sel       <= '0';
       qnice_syscart_sel    <= '0';
+      qnice_dan_sel        <= '0';
 
       qnice_vd_ce          <= '0';
       qnice_vd_we          <= '0';
@@ -1041,6 +1048,12 @@ begin
          -- M9203: cartucho de sistema del 6128 Plus (carga automatica), mismo cpc_cart.vhd
          when C_DEV_CPC_SYSCART =>
             qnice_syscart_sel    <= '1';
+            qnice_dev_data_o     <= qnice_cart_data;
+            qnice_dev_wait_o     <= qnice_cart_wait;
+
+         -- CPC4MEGA65 v1.6: ROM del Dandanator, mismo cpc_cart.vhd (zona del cartucho)
+         when C_DEV_CPC_DAN =>
+            qnice_dan_sel        <= '1';
             qnice_dev_data_o     <= qnice_cart_data;
             qnice_dev_wait_o     <= qnice_cart_wait;
 

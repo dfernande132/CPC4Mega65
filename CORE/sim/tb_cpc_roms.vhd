@@ -35,6 +35,7 @@ begin
       qnice_clk_i => qclk, qnice_rst_i => qrst, qnice_sel_i => sel, qnice_slot_i => slot,
       qnice_addr_i => q.addr, qnice_data_i => q.data, qnice_ce_i => q.ce, qnice_we_i => q.we,
       qnice_data_o => qdo, clk_main_i => mclk, cpu_addr_i => cpu_addr, rom_bank_i => bank, model_i => model,
+      cache_rd_i => '0',
       lower_q_o => lq, upper_q_o => uq, rom_map_o => rmap, loading_o => loading,
       plus_o => plus,
       cart_we_i => c_we, cart_addr_i => c_addr, cart_data_i => c_data, cart_begin_i => c_begin,

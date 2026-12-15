@@ -40,6 +40,14 @@
 -- (main_sys_mode_i). Cada cambio de cartucho efectivo apaga plus_o un rato (C_HOLD) para que
 -- cpc_plus.vhd reinicie la cache y el CPC se reinicie; al entrar el de sistema se avisa con
 -- begin_o (BASIC y AMSDOS pasan a sus copias de serie) y al apagarse el CPC+ con unload_o.
+--
+-- v1.6 (peticion de Dani, 2026-12-15): ROM del Dandanator (C_DEV_CPC_DAN, linea "Dandanator" del
+-- menu). Banco 2 de este bloque, pero comparte con el de juego la zona de la HyperRAM, su
+-- directorio y sus paginas: los dos no pueden estar a la vez (cargar uno quita el otro). El
+-- fichero es la EEPROM en bruto (32 slots de 16 KB seguidos, hasta 512 KB): la pagina n empieza
+-- en n * 16 KB. Llega con la cache fria (como el de sistema) y no enciende el CPC+: sale por
+-- dan_o / main_dan_o y la cache la lleva cpc_dan.vhd. Si hay ROM de Dandanator, manda sobre el
+-- cartucho de sistema del modelo Plus (el CPC arranca como 6128 con el Dandanator).
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -60,6 +68,7 @@ entity cpc_cart is
       qnice_rst_i          : in  std_logic;
       qnice_sel_i          : in  std_logic;                       -- C_DEV_CPC_CART (juego)
       qnice_sys_sel_i      : in  std_logic;                       -- C_DEV_CPC_SYSCART (sistema, M9203)
+      qnice_dan_sel_i      : in  std_logic := '0';                -- C_DEV_CPC_DAN (Dandanator, v1.6)
       qnice_addr_i         : in  std_logic_vector(27 downto 0);
       qnice_data_i         : in  std_logic_vector(15 downto 0);
       qnice_ce_i           : in  std_logic;
@@ -75,12 +84,14 @@ entity cpc_cart is
       unload_o             : out std_logic;   -- se descarga un cartucho bueno: reset corto del CPC
       loading_o            : out std_logic;   -- carga en marcha: CPC en reset
       plus_o               : out std_logic;   -- hay cartucho bueno (dominio QNICE)
+      dan_o                : out std_logic;   -- v1.6: hay ROM de Dandanator buena (dominio QNICE)
 
       -- Core (main.vhd / cpc_plus.vhd)
       main_clk_i           : in  std_logic;
       main_sys_mode_i      : in  std_logic;                       -- modelo "CPC 6128 Plus" elegido
       main_pages_o         : out std_logic_vector(31 downto 0);   -- paginas que trae el cartucho
       main_cold_o          : out std_logic;                       -- el cartucho es el de sistema: cache fria
+      main_dan_o           : out std_logic;                       -- v1.6: ROM de Dandanator (cpc_dan.vhd)
       main_fill_tgl_i      : in  std_logic;                       -- cambia = pedir un relleno
       main_fill_page_i     : in  std_logic_vector(4 downto 0);
       main_fill_slot_i     : in  std_logic_vector(3 downto 0);
@@ -120,11 +131,14 @@ architecture synthesis of cpc_cart is
    constant C_RESP_ERROR     : std_logic_vector(3 downto 0) := "0011";
 
    -- M9203: el MEGA de HyperRAM se reparte: 768 KB para el de juego y 256 KB para el de sistema
-   type t_nat2 is array (0 to 1) of natural;
-   constant C_MAX_FILE       : t_nat2 := (768 * 1024, 256 * 1024);
+   -- v1.6: banco 2 = Dandanator (en la zona del de juego): 512 KB
+   type t_nat3 is array (0 to 2) of natural;
+   constant C_MAX_FILE       : t_nat3 := (768 * 1024, 256 * 1024, 512 * 1024);
    constant C_HOLD           : natural := 4095;           -- ciclos de QNICE con plus_o apagado
    constant C_ERR_CPR_FMT    : string := "Not a CPR cartridge";
    constant C_ERR_CPR_BIG    : string := "Cartridge too large";
+   constant C_ERR_DAN_FMT    : string := "Empty Dandanator ROM";
+   constant C_ERR_DAN_BIG    : string := "Dandanator ROM too large";
 
    constant C_BURST          : natural := 64;            -- palabras por rafaga de relleno
 
@@ -132,19 +146,21 @@ architecture synthesis of cpc_cart is
    -- Carga y parser
    ----------------------------------------------------------------------------------------------
    type t_cpr_state is (ST_HDR, ST_ID, ST_LEN, ST_DATA, ST_PAD);
-   type t_st2 is array (0 to 1) of std_logic_vector(3 downto 0);
-   type t_err2 is array (0 to 1) of std_logic_vector(1 downto 0);
+   type t_st2 is array (0 to 2) of std_logic_vector(3 downto 0);
+   type t_err2 is array (0 to 2) of std_logic_vector(1 downto 0);
    signal status             : t_st2 := (others => C_REQ_IDLE);
-   signal active             : std_logic_vector(0 to 1) := "00";
+   signal active             : std_logic_vector(0 to 2) := "000";
    signal err                : t_err2 := (others => "00");   -- 01 formato, 10 tamano
    signal sel_any            : std_logic;
-   signal cur                : natural range 0 to 1;         -- banco del dispositivo que se accede
-   signal ld_b               : natural range 0 to 1 := 0;    -- banco que se esta cargando
+   signal cur                : natural range 0 to 2;         -- banco del dispositivo que se accede
+   signal ld_b               : natural range 0 to 2 := 0;    -- banco que se esta cargando
+   signal dan_eff            : std_logic;                    -- v1.6: Dandanator efectivo
+   signal dan_r              : std_logic := '0';
    signal sys_mode           : std_logic;
    signal plus_eff           : std_logic;
    signal sel_sys            : std_logic;                    -- el cartucho efectivo es el de sistema
    signal plus_r             : std_logic := '0';
-   signal eff_d              : std_logic_vector(1 downto 0) := "00";
+   signal eff_d              : std_logic_vector(2 downto 0) := "000";
    signal hold_cnt           : natural range 0 to C_HOLD := 0;
    signal raw_start          : std_logic;                    -- byte 0 de la carga automatica
    signal riff_end           : unsigned(23 downto 0) := (others => '1');
@@ -165,8 +181,8 @@ architecture synthesis of cpc_cart is
    signal p_page_ok          : std_logic := '0';
    type t_pages2 is array (0 to 1) of std_logic_vector(31 downto 0);
    signal pages              : t_pages2 := (others => (others => '0'));
-   signal pages_eff          : std_logic_vector(32 downto 0);         -- paginas & sel_sys
-   signal pages_main         : std_logic_vector(32 downto 0);
+   signal pages_eff          : std_logic_vector(33 downto 0);         -- dan & sel_sys & paginas
+   signal pages_main         : std_logic_vector(33 downto 0);
    type t_dir is array (0 to 31) of unsigned(19 downto 0);
    type t_dir2 is array (0 to 1) of t_dir;
    signal dir                : t_dir2 := (others => (others => (others => '0')));  -- inicio de cada pagina
@@ -235,6 +251,15 @@ architecture synthesis of cpc_cart is
    signal begin_r            : std_logic := '0';
    signal unload_r           : std_logic := '0';
 
+   -- Directorio y paginas: el Dandanator (banco 2) usa los del de juego
+   pure function sto(b : natural) return natural is
+   begin
+      if b = 1 then
+         return 1;
+      end if;
+      return 0;
+   end function sto;
+
    pure function is_digit(c : std_logic_vector(7 downto 0)) return boolean is
    begin
       return unsigned(c) >= 16#30# and unsigned(c) <= 16#39#;
@@ -254,13 +279,14 @@ begin
    is_csr  <= '1' when qnice_addr_i(27 downto 12) = C_CSR_WINDOW else '0';
    is_data <= '1' when unsigned(qnice_addr_i(27 downto 20)) = 0 else '0';
    pos     <= unsigned(qnice_addr_i(19 downto 0));
-   sel_any <= qnice_sel_i or qnice_sys_sel_i;
-   cur     <= 1 when qnice_sys_sel_i = '1' else 0;
+   sel_any <= qnice_sel_i or qnice_sys_sel_i or qnice_dan_sel_i;
+   cur     <= 1 when qnice_sys_sel_i = '1' else 2 when qnice_dan_sel_i = '1' else 0;
    p_wr    <= '1' when sel_any = '1' and qnice_ce_i = '1' and qnice_we_i = '1' and is_data = '1' and
                        pos = p_next and status(cur) = C_REQ_LDNG and ld_b = cur
               else '0';
    raw_start <= '1' when qnice_sys_sel_i = '1' and qnice_ce_i = '1' and qnice_we_i = '1' and is_data = '1' and
-                         pos = 0 and status(1) /= C_REQ_LDNG and status(0) /= C_REQ_LDNG
+                         pos = 0 and status(1) /= C_REQ_LDNG and status(0) /= C_REQ_LDNG and
+                         status(2) /= C_REQ_LDNG
                 else '0';
    -- Solo el de juego escribe la BRAM al cargarse (el de sistema llega con la cache fria)
    load_we <= '1' when p_wr = '1' and ld_b = 0 and p_state = ST_DATA and p_page_ok = '1' and
@@ -268,11 +294,14 @@ begin
               else '0';
 
    -- Solo la del de juego para el CPC: la del de sistema es al arrancar y no cambia nada hasta acabar
-   loading_o <= '1' when status(0) = C_REQ_LDNG else '0';
-   plus_eff  <= '1' when loading_o = '0' and (active(0) = '1' or (sys_mode = '1' and active(1) = '1'))
+   loading_o <= '1' when status(0) = C_REQ_LDNG or status(2) = C_REQ_LDNG else '0';
+   dan_eff   <= '1' when loading_o = '0' and active(2) = '1' else '0';
+   plus_eff  <= '1' when loading_o = '0' and dan_eff = '0' and
+                         (active(0) = '1' or (sys_mode = '1' and active(1) = '1'))
                 else '0';
    sel_sys   <= not active(0);
    plus_o    <= plus_r;
+   dan_o     <= dan_r;
 
    i_cdc_sys_mode : xpm_cdc_single
       generic map (DEST_SYNC_FF => 3, SRC_INPUT_REG => 1)
@@ -293,17 +322,19 @@ begin
          unload_r <= '0';
 
          -- Cartucho efectivo (M9203): cada cambio apaga plus_o C_HOLD ciclos
-         eff_d <= plus_eff & (plus_eff and sel_sys);
-         if eff_d /= (plus_eff & (plus_eff and sel_sys)) then
+         eff_d <= plus_eff & (plus_eff and sel_sys) & dan_eff;
+         if eff_d /= (plus_eff & (plus_eff and sel_sys) & dan_eff) then
             hold_cnt <= C_HOLD;
             plus_r   <= '0';
+            dan_r    <= '0';
             -- Reset corto del CPC (cpc_roms, ~1,3 ms: dura mas que C_HOLD, asi que el CPC sale del
             -- reset ya con el cartucho nuevo). Tambien al entrar, que el firmware cambia.
             unload_r <= '1';
          elsif hold_cnt /= 0 then
             hold_cnt <= hold_cnt - 1;
-         elsif plus_r /= plus_eff then
+         elsif plus_r /= plus_eff or dan_r /= dan_eff then
             plus_r <= plus_eff;
+            dan_r  <= dan_eff;
             if plus_eff = '1' and sel_sys = '1' then
                begin_r <= '1';                 -- entra el de sistema: los bancos 0..15 son cache
             end if;
@@ -338,8 +369,17 @@ begin
             end if;
          end if;
 
+         -- v1.6: la ROM del Dandanator, en bruto: cada 16 KB empieza un slot
+         if p_wr = '1' and ld_b = 2 then
+            p_next <= p_next + 1;
+            if pos(13 downto 0) = 0 and pos(19) = '0' then
+               pages(0)(to_integer(pos(18 downto 14))) <= '1';
+               dir(0)(to_integer(pos(18 downto 14)))   <= pos;
+            end if;
+         end if;
+
          -- El .CPR, byte a byte y en orden (p_wr solo con el byte que toca)
-         if p_wr = '1' then
+         if p_wr = '1' and ld_b /= 2 then
             p_next <= p_next + 1;
             case p_state is
                when ST_HDR =>
@@ -398,8 +438,8 @@ begin
                         else
                            p_state <= ST_DATA;
                            if p_page_ok = '1' then
-                              pages(ld_b)(to_integer(p_page)) <= '1';
-                              dir(ld_b)(to_integer(p_page))   <= pos + 1;   -- primer byte de la pagina
+                              pages(sto(ld_b))(to_integer(p_page)) <= '1';
+                              dir(sto(ld_b))(to_integer(p_page))   <= pos + 1;   -- primer byte de la pagina
                            end if;
                         end if;
                   end case;
@@ -430,7 +470,7 @@ begin
                when C_CSR_STATUS =>
                   status(cur) <= qnice_data_i(3 downto 0);
                   if qnice_data_i(3 downto 0) = C_REQ_LDNG then
-                     if status(cur) /= C_REQ_LDNG and cur = 0 then
+                     if status(cur) /= C_REQ_LDNG and cur /= 1 then
                         begin_r <= '1';
                      end if;
                      ld_b        <= cur;
@@ -440,12 +480,25 @@ begin
                      p_state     <= ST_HDR;
                      p_k         <= "00";
                      p_page_ok   <= '0';
-                     pages(cur)  <= (others => '0');
+                     pages(sto(cur)) <= (others => '0');
+                     -- v1.6: el de juego y el Dandanator comparten zona: el otro se va
+                     if cur = 0 then
+                        active(2) <= '0';
+                        status(2) <= C_REQ_IDLE;
+                        err(2)    <= "00";
+                     elsif cur = 2 then
+                        active(0) <= '0';
+                        status(0) <= C_REQ_IDLE;
+                        err(0)    <= "00";
+                     end if;
                   elsif qnice_data_i(3 downto 0) = C_REQ_OK then
                      if file_size > C_MAX_FILE(cur) then
                         active(cur) <= '0';
                         err(cur)    <= "10";
-                     elsif ld_b = cur and err(cur) = "00" and p_state /= ST_HDR and pages(cur) /= x"00000000" then
+                     elsif cur = 2 and ld_b = 2 and pages(0) /= x"00000000" then
+                        active(cur) <= '1';
+                     elsif cur /= 2 and ld_b = cur and err(cur) = "00" and p_state /= ST_HDR and
+                           pages(sto(cur)) /= x"00000000" then
                         active(cur) <= '1';
                      else
                         active(cur) <= '0';
@@ -470,9 +523,10 @@ begin
 
          if qnice_rst_i = '1' then
             status   <= (others => C_REQ_IDLE);
-            active   <= "00";
+            active   <= "000";
             err      <= (others => "00");
             plus_r   <= '0';
+            dan_r    <= '0';
             hold_cnt <= 0;
          end if;
       end if;
@@ -502,7 +556,11 @@ begin
             when C_CSR_PARSEE1 => qnice_data_o <= x"000" & "00" & err(cur);
             when others =>
                if idx >= 16#100# and idx < 16#100# + 32 then
-                  if err(cur)(1) = '1' then
+                  if cur = 2 and err(cur)(1) = '1' then
+                     qnice_data_o <= str2data(C_ERR_DAN_BIG, idx - 16#100#);
+                  elsif cur = 2 then
+                     qnice_data_o <= str2data(C_ERR_DAN_FMT, idx - 16#100#);
+                  elsif err(cur)(1) = '1' then
                      qnice_data_o <= str2data(C_ERR_CPR_BIG, idx - 16#100#);
                   else
                      qnice_data_o <= str2data(C_ERR_CPR_FMT, idx - 16#100#);
@@ -598,7 +656,7 @@ begin
 
          case f_state is
             when F_IDLE =>
-               if f_tgl_sync /= f_tgl_d and plus_r = '1' then
+               if f_tgl_sync /= f_tgl_d and (plus_r = '1' or dan_r = '1') then
                   f_state <= F_WAIT;
                end if;
 
@@ -608,12 +666,12 @@ begin
                f_state <= F_START;
 
             when F_START =>
-               if sel_sys = '1' then
+               if sel_sys = '1' and dan_r = '0' then
                   v_start := dir(1)(to_integer(f_page));
                else
                   v_start := dir(0)(to_integer(f_page));
                end if;
-               f_sys        <= sel_sys;
+               f_sys        <= sel_sys and not dan_r;
                f_word       <= v_start(19 downto 1);
                f_skip       <= v_start(0);
                f_words_left <= to_unsigned(8192, 14) + ("0000000000000" & v_start(0));
@@ -687,16 +745,19 @@ begin
 
    main_fill_done_o <= m_done_sync xor m_done_d;
 
-   pages_eff <= sel_sys & pages(1) when sel_sys = '1' else '0' & pages(0);
+   pages_eff <= "10" & pages(0) when dan_r = '1' else
+                "01" & pages(1) when sel_sys = '1' else
+                "00" & pages(0);
 
-   -- Cambian solo con plus_o apagado (C_HOLD): el core los ve ya asentados
+   -- Cambian solo con plus_o / dan_o apagados (C_HOLD): el core los ve ya asentados
    i_cdc_pages : xpm_cdc_array_single
-      generic map (DEST_SYNC_FF => 2, SRC_INPUT_REG => 1, WIDTH => 33)
+      generic map (DEST_SYNC_FF => 2, SRC_INPUT_REG => 1, WIDTH => 34)
       port map (src_clk => qnice_clk_i, src_in => pages_eff,
                 dest_clk => main_clk_i, dest_out => pages_main);
 
    main_pages_o <= pages_main(31 downto 0);
    main_cold_o  <= pages_main(32);
+   main_dan_o   <= pages_main(33);
 
    ----------------------------------------------------------------------------------------------
    -- QNICE -> HyperRAM

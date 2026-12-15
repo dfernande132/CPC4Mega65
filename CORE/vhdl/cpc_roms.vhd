@@ -68,6 +68,12 @@
 --      de Dani): las ROMs 1..15 que hubiera se pierden hasta el proximo arranque, y BASIC y
 --      AMSDOS vuelven a su copia de serie. Espacio sobre la linea del cartucho lo descarga.
 --
+--   8. Dandanator (v1.6). Igual que el cartucho: la ROM entera en la HyperRAM (cpc_cart.vhd) y
+--      esta BRAM de cache de 16 slots (cpc_dan.vhd). Al cargarla tambien se pierden las ROMs
+--      1..15 y BASIC y AMSDOS pasan a su copia de serie, pero el CPC sigue siendo un CPC normal.
+--      cache_rd_i = '1' es una lectura del Dandanator: rom_bank_i trae el hueco y sale la BRAM
+--      tal cual, sin pasar por las copias de serie.
+--
 -- Dominios: todo lo de QNICE va en flanco de BAJADA (contrato S73 de la Porting Guide, igual que
 -- el puerto B de las BRAMs). rom_map y loading cruzan al dominio del core con xpm_cdc.
 ----------------------------------------------------------------------------------
@@ -97,6 +103,7 @@ entity cpc_roms is
       cpu_addr_i        : in  std_logic_vector(13 downto 0);
       rom_bank_i        : in  std_logic_vector(3 downto 0);    -- banco de ROM alta ya filtrado por la MMU
       model_i           : in  std_logic_vector(1 downto 0);    -- v1.5: 00 6128, 01 664, 10 464, 11 464+DDI-1
+      cache_rd_i        : in  std_logic;                       -- v1.6: lectura del Dandanator (hueco en rom_bank_i)
       lower_q_o         : out std_logic_vector(7 downto 0);
       upper_q_o         : out std_logic_vector(7 downto 0);
       rom_map_o         : out std_logic_vector(15 downto 0);   -- bancos que existen
@@ -208,6 +215,7 @@ architecture synthesis of cpc_roms is
    signal upper_b_data       : std_logic_vector(7 downto 0);
    signal upper_b_wen        : std_logic;
    signal main_plus          : std_logic;
+   signal cache_rd_d         : std_logic := '0';
 
    pure function str2data(str : string; index : integer) return std_logic_vector is
    begin
@@ -508,6 +516,7 @@ begin
    begin
       if rising_edge(clk_main_i) then
          main_bank_d <= rom_bank_i;
+         cache_rd_d  <= cache_rd_i;
          -- v1.5: el modelo solo cambia con el CPC en reset (main.vhd); registrarlo aqui saca
          -- la logica de "que ROM de serie toca" del camino de la CPU.
          model_r  <= model_i;
@@ -531,7 +540,7 @@ begin
 
    lower_q_o <= dflt_os_sel_q when main_use_dflt(0) = '1' else lower_act_q;
    -- v1.5 (M9): con cartucho, la BRAM tal cual (rom_bank_i ya es la pagina del cartucho)
-   upper_q_o <= upper_act_q   when main_plus = '1' else
+   upper_q_o <= upper_act_q   when main_plus = '1' or cache_rd_d = '1' else
                 dflt_b0_sel_q when main_use_dflt(1) = '1' and main_bank_d = x"0" else
                 dflt_b7_q     when main_use_dflt(2) = '1' and main_bank_d = x"7" else
                 upper_act_q;

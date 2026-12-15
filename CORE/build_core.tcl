@@ -150,6 +150,9 @@ set_property file_type {VHDL 2008} [get_files "$core_dir/vhdl/cpc_plus_spr.vhd"]
 set_property file_type {VHDL 2008} [get_files "$core_dir/vhdl/cpc_plus_dma.vhd"]
 add_files -norecurse -fileset sources_1 [list "$core_dir/vhdl/cpc_cart.vhd"]
 set_property file_type {VHDL 2008} [get_files "$core_dir/vhdl/cpc_cart.vhd"]
+# CPC4MEGA65 (v1.6): Dandanator (transcripcion del CPLD de rtl/dandanator + cache de slots)
+add_files -norecurse -fileset sources_1 [list "$core_dir/vhdl/cpc_dan.vhd"]
+set_property file_type {VHDL 2008} [get_files "$core_dir/vhdl/cpc_dan.vhd"]
 
 # CPC4MEGA65: si el log de sintesis da mas casos de [Synth 8-10632]/[Synth 8-1873]/
 # [Synth 8-2671] (construcciones SystemVerilog en un fichero marcado como Verilog puro) en

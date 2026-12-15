@@ -77,6 +77,9 @@ entity main is
       cart_fill_page_o        : out std_logic_vector(4 downto 0);
       cart_fill_slot_o        : out std_logic_vector(3 downto 0);
       cart_fill_done_i        : in  std_logic;
+      -- CPC4MEGA65 (v1.6): ROM del Dandanator cargada (cpc_cart.vhd, dominio core). Comparte la
+      -- cache de paginas con el cartucho (nunca estan los dos a la vez), ver cpc_dan.vhd.
+      cart_dan_i              : in  std_logic;
 
       -- CPC4MEGA65 (v1.5, M8): modelo elegido en el menu: 00 6128, 01 664, 10 464, 11 464+DDI-1
       model_i                 : in  std_logic_vector(1 downto 0);
@@ -314,6 +317,23 @@ signal plus_unlocked    : std_logic;
 signal plus_cart_rd     : std_logic;
 signal plus_cart_page   : std_logic_vector(3 downto 0);
 signal plus_wait              : std_logic;
+-- CPC4MEGA65 (v1.6): Dandanator (cpc_dan.vhd)
+signal dan_rd                 : std_logic;
+signal dan_slot               : std_logic_vector(3 downto 0);
+signal dan_wait               : std_logic;
+signal dan_ready              : std_logic;
+signal dan_bus                : std_logic_vector(7 downto 0);
+signal dan_fill_tgl           : std_logic;
+signal dan_fill_page          : std_logic_vector(4 downto 0);
+signal dan_fill_slot          : std_logic_vector(3 downto 0);
+signal plus_fill_tgl          : std_logic;
+signal plus_fill_page         : std_logic_vector(4 downto 0);
+signal plus_fill_slot         : std_logic_vector(3 downto 0);
+signal mb_wait                : std_logic;
+signal mb_mreq                : std_logic;
+signal mb_phi_en_p            : std_logic;
+signal mb_phi_en_n            : std_logic;
+signal mb_ga_ready            : std_logic;
 -- v1.5 (M9 fases 2 y 3): interrupciones, pantalla partida, scroll, sprites y DMA del ASIC
 signal mb_m1                  : std_logic;
 signal mb_disp                : std_logic;
@@ -651,6 +671,7 @@ begin
          cpu_addr_i   => mb_cpu_addr(13 downto 0),
          rom_bank_i   => cpc_rom_bank,
          model_i      => model_eff,
+         cache_rd_i   => dan_rd,
          lower_q_o    => rom_lower_q,
          upper_q_o    => rom_upper_q,
          rom_map_o    => rom_map_16,
@@ -667,7 +688,10 @@ begin
       ); -- i_cpc_roms
 
    -- v1.5 (M9): con cartucho, el banco de la BRAM de la ROM alta es la pagina del cartucho
-   cpc_rom_bank <= plus_cart_page when plus_mode = '1' else mb_rom_bank(3 downto 0);
+   -- v1.6: con Dandanator, sus lecturas van al hueco de la cache donde esta el slot
+   cpc_rom_bank <= plus_cart_page when plus_mode = '1' else
+                   dan_slot       when dan_rd = '1' else
+                   mb_rom_bank(3 downto 0);
 
    -- CPC4MEGA65 (v1.5, M9 fase 1): el ASIC del 6128+ (MMU del cartucho, desbloqueo y paleta)
    i_cpc_plus : entity work.cpc_plus
@@ -687,9 +711,9 @@ begin
          wait_o       => plus_wait,
          pages_i      => cart_pages_i,
          cold_i       => cart_cold_i,
-         fill_tgl_o   => cart_fill_tgl_o,
-         fill_page_o  => cart_fill_page_o,
-         fill_slot_o  => cart_fill_slot_o,
+         fill_tgl_o   => plus_fill_tgl,
+         fill_page_o  => plus_fill_page,
+         fill_slot_o  => plus_fill_slot,
          fill_done_i  => cart_fill_done_i,
          asic_sel_o   => plus_asic_sel,
          asic_q_o     => plus_asic_q,
@@ -720,6 +744,44 @@ begin
          green_o      => plus_green,
          blue_o       => plus_blue
       ); -- i_cpc_plus
+
+   ----------------------------------------------------------------------------------------------
+   -- CPC4MEGA65 (v1.6): CPC Dandanator Mini (ROM de 512 KB en la HyperRAM, cache en la BRAM de
+   -- los bancos de ROM alta). Mira el bus como el CPLD real; en un ciclo de escritura el dato
+   -- del bus es el que saca el Z80 (en MiSTer la SDRAM devuelve el dato escrito).
+   ----------------------------------------------------------------------------------------------
+   dan_bus   <= mb_cpu_dout when mb_wr = '1' else mb_cpu_din;
+   dan_ready <= mb_ga_ready and not mb_wait;
+
+   i_cpc_dan : entity work.cpc_dan
+      port map (
+         clk_i        => clk_main_i,
+         reset_i      => mb_reset,
+         dan_i        => cart_dan_i,
+         phi_en_p_i   => mb_phi_en_p,
+         phi_en_n_i   => mb_phi_en_n,
+         ready_i      => dan_ready,
+         cpu_addr_i   => mb_cpu_addr,
+         cpu_data_i   => dan_bus,
+         m1_i         => mb_m1,
+         mreq_i       => mb_mreq,
+         rd_i         => mb_rd,
+         wr_i         => mb_wr,
+         romen_i      => mb_romen,
+         rd_o         => dan_rd,
+         slot_o       => dan_slot,
+         wait_o       => dan_wait,
+         fill_tgl_o   => dan_fill_tgl,
+         fill_page_o  => dan_fill_page,
+         fill_slot_o  => dan_fill_slot,
+         fill_done_i  => cart_fill_done_i
+      ); -- i_cpc_dan
+
+   -- Un solo relleno a la vez (cpc_cart.vhd): cada bloque cambia su toggle y manda su pagina
+   cart_fill_tgl_o  <= plus_fill_tgl xor dan_fill_tgl;
+   cart_fill_page_o <= dan_fill_page when cart_dan_i = '1' else plus_fill_page;
+   cart_fill_slot_o <= dan_fill_slot when cart_dan_i = '1' else plus_fill_slot;
+   mb_wait          <= plus_wait or dan_wait;
 
    -- rom_map: solo los bancos 0-15 pueden existir. Un banco por encima de 15 la MMU lo convierte
    -- en el 0, igual que un banco vacio (Amstrad_MMU.v:71).
@@ -896,6 +958,7 @@ begin
    -- IORQ a la vez que M1 en el primer fetch tras configurar la FPGA (IntCycleD_n arranca a 0).
    mb_cpu_din <= plus_ivec           when (plus_mode = '1' and mb_m1 = '1' and mb_iorq = '1' and mb_mem_rd = '0') else  -- v1.5: IM 2
                  u765_dout           when (u765_sel = '1' and io_rd = '1') else
+                 rom_upper_q         when dan_rd = '1' else      -- v1.6: Dandanator (tapa ROM y RAM)
                  plus_asic_q         when (plus_mode = '1' and plus_asic_sel = '1' and mb_mem_rd = '1') else
                  rom_upper_q         when (plus_mode = '1' and plus_cart_rd = '1') else
                  main_ram_q_a        when (plus_mode = '1' and mb_mem_rd = '1') else
@@ -1195,23 +1258,23 @@ begin
          romen            => mb_romen,
 
          phi_n            => open,
-         phi_en_n         => open,
-         phi_en_p         => open,
+         phi_en_n         => mb_phi_en_n,      -- v1.6: Dandanator
+         phi_en_p         => mb_phi_en_p,
          cpu_addr         => mb_cpu_addr,
          cpu_dout         => mb_cpu_dout,
          cpu_din          => mb_cpu_din,
          iorq             => mb_iorq,   -- CPC4MEGA65 M2: necesarios para decodificar el FDC
-         mreq             => open,
+         mreq             => mb_mreq,          -- v1.6: Dandanator
          rd               => mb_rd,
          wr               => mb_wr,
          m1               => mb_m1,
-         ga_ready         => open,
+         ga_ready         => mb_ga_ready,      -- v1.6: Dandanator
          irq              => '0',
          nmi              => '0',
          cursor           => open,
 
          plus_mode        => plus_mode,
-         plus_wait        => plus_wait,         -- v1.5 (M9): fallo de la cache del cartucho         -- v1.5 (M9), ver cpc_plus.vhd
+         plus_wait        => mb_wait,           -- v1.6: o un fallo de la cache del Dandanator         -- v1.5 (M9): fallo de la cache del cartucho         -- v1.5 (M9), ver cpc_plus.vhd
          plus_unlocked    => plus_unlocked,
          ga_pen           => mb_pen,
          ga_disp          => mb_disp,           -- v1.5 (M9 fases 2 y 3), ver cpc_plus.vhd

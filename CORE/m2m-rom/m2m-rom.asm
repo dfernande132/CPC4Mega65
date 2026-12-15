@@ -136,7 +136,8 @@ _FFILES_CART    CMP     CPC_GRP_CART, R11
                 RBRA    _FFILES_SHOW, C
                 RBRA    _FFILES_HIDE, 1
 
-                ; Cualquier otra linea LOAD_ROM es una ROM (OS o banco alto): .ROM y .BIN
+                ; Cualquier otra linea LOAD_ROM es una ROM (OS, banco alto o, v1.6, la del
+                ; Dandanator): .ROM y .BIN
 _FFILES_ROMS    MOVE    CPC_IMGFILE_ROM, R9
                 RSUB    M2M$CHK_EXT, 1
                 RBRA    _FFILES_SHOW, C
@@ -545,6 +546,9 @@ CORE_IO_PEND    .BLOCK 1
 ;     estructura = 19 + 745 + 1 + 4*61 + 1 = 1010
 ;     demanda    = (23 + 2) * (2 vdrives + 3 submenus + 19 ROMs + 1) = 625
 ; Total 1635: con 2048 quedan 413 de margen. Los 768 words salen de HEAP_SIZE, como arriba.
+; v1.6: 71 lineas y 21 LOAD_ROM (+ cartucho y Dandanator), 4 submenus:
+;     estructura = 19 + 888 + 1 + 4*71 + 1 = 1193;  demanda = 25 * (2 + 4 + 21 + 1) = 700
+; Total 1893: con 2048 quedan 155 de margen.
 MENU_HEAP_SIZE  .EQU 2048
 
 #ifndef RELEASE

@@ -1,6 +1,31 @@
 CPC4MEGA65 Changelog
 ====================
 
+Version 1.6 (build M10001) - not released yet
+---------------------------------------------
+
+**Dandanator ROMs.** A new menu line, "Dandanator", loads the ROM of a CPC
+Dandanator Mini (`.ROM` or `.BIN`, up to 512 KB: 32 slots of 16 KB), like the
+MiSTer core does. The CPC resets and boots the Dandanator menu from slot 0.
+The Dandanator logic follows the original CPLD (revision 1.8, the same file
+MiSTer uses): commands are three or more `FD` prefixes followed by
+`LD (IY+n),A/B/C`, and slots can be mapped at `&0000`/`&8000` (zone 0) and
+`&4000`/`&C000` (zone 1).
+
+The ROM is kept in HyperRAM and the 16 expansion ROM banks act as a cache of
+16 slots, as with the CPC+ cartridges. The first read of a slot that is not
+in the cache stops the Z80 for about 0.35 ms while the slot is copied.
+Loading a Dandanator ROM removes expansion ROMs 1-6 and 8-15 until the next
+power-on. BASIC and AMSDOS keep working, because they are read from their
+default copies. A Dandanator ROM and a CPC+ cartridge cannot be loaded at the
+same time: loading one unloads the other. Space on the "Dandanator" line
+unloads it.
+
+Writing to the Dandanator EEPROM is not supported: the ROM is read-only.
+
+The "Dandanator" line takes the place of the empty line under "Cartridge",
+so the menu keeps its 71 lines and the v1.5 configuration file still works.
+
 Version 1.5 (build M9206) - not released yet
 --------------------------------------------
 

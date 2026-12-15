@@ -102,7 +102,8 @@ constant SCR_WELCOME : string :=
    -- M9203 = modelo "CPC 6128 Plus" con el cartucho de sistema cargado al arrancar.
    -- M9204 = el AY arranca con R7 = 0 (los cartuchos veian todas las teclas pulsadas).
    -- M9202 = DCSR bit 7 = el ultimo reconocimiento fue raster; PRI al empezar el HSYNC.
-   "Status: v1.5 (M9206)\n\n" &
+   -- v1.6: M10001 = ROMs del Dandanator (CPC Dandanator Mini, 512 KB).
+   "Status: v1.6 (M10001)\n\n" &
 
    "Based on MiSTer-devel/Amstrad_MiSTer\n" &
    "Powered by MiSTer2MEGA65,\n" &
@@ -112,6 +113,7 @@ constant SCR_WELCOME : string :=
    " - PAL video\n" &
    " - CPC 6128, 664 and 464 models\n" &
    " - CPC 6128+ cartridges (.CPR)\n" &
+   " - Dandanator ROMs (512 KB)\n" &
    " - Keyboard\n" &
    " - Disk drives A: and B: (.DSK)\n" &
    " - MEGA65 internal floppy as a\n" &
@@ -396,11 +398,14 @@ constant OPTM_ITEMS        : string :=
    " Drive B:%s\n"          &    -- 4   <- unidad 1 del u765
    " Drive B:INTERNAL\n"    &    -- 5   gemela de TEXTO de la linea 4
    -- v1.4 (M7): cinta y snapshot. Son OPTM_G_LOAD_ROM: el ORDEN de las lineas LOAD_ROM es el
-   -- indice en C_CRTROMS_MAN de globals.vhd (0 = cinta, 1 = snapshot, 2 = cartucho, 3 = OS, 4.. = ROMs altas).
+   -- indice en C_CRTROMS_MAN de globals.vhd (0 = cinta, 1 = snapshot, 2 = cartucho, 3 = Dandanator,
+   -- 4 = OS, 5.. = ROMs altas).
    " Tape:%s\n"             &    -- 6   <- LOAD_ROM 0 (C_DEV_CPC_TAPE)
    " Snapshot:%s\n"         &    -- 7   <- LOAD_ROM 1 (C_DEV_CPC_SNA)
    " Cartridge:%s\n"        &    -- 8   <- LOAD_ROM 2 (C_DEV_CPC_CART, v1.5 M9: .CPR del CPC+)
-   "\n"                     &    -- 9
+   -- v1.6: la linea del Dandanator ocupa la que era la separacion (9): asi no se mueve ninguna
+   -- otra linea y el m2mcfg de la 1.5 (71 lineas) sigue valiendo.
+   " Dandanator:%s\n"       &    -- 9   <- LOAD_ROM 3 (C_DEV_CPC_DAN, ROM de 512 KB)
    -- v1.5 (M8): submenu del modelo. El "%s" lo resuelve el framework con el item elegido del
    -- grupo (igual que el de la disquetera): "Model: CPC 6128". Cambiar de modelo reinicia el
    -- CPC (main.vhd, model_rst_cnt). Todo lo de debajo baja 9 lineas (C_MENU_* en mega65.vhd).
@@ -449,15 +454,15 @@ constant OPTM_ITEMS        : string :=
    " ROMs\n"                &    -- 30  submenu ROMs: inicio
    " ROMs (reset on load)\n" &   -- 31
    "\n"                     &    -- 32
-   " OS:%s\n"               &    -- 33  <- LOAD_ROM 3 (ROM baja: firmware)
-   " ROM 0 BASIC:%s\n"      &    -- 34  <- LOAD_ROM 4 (banco alto 0)
+   " OS:%s\n"               &    -- 33  <- LOAD_ROM 4 (ROM baja: firmware)
+   " ROM 0 BASIC:%s\n"      &    -- 34  <- LOAD_ROM 5 (banco alto 0)
    " ROM 1:%s\n"            &    -- 35
    " ROM 2:%s\n"            &    -- 36
    " ROM 3:%s\n"            &    -- 37
    " ROM 4:%s\n"            &    -- 38
    " ROM 5:%s\n"            &    -- 39
    " ROM 6:%s\n"            &    -- 40
-   " ROM 7 AMSDOS:%s\n"     &    -- 41  <- LOAD_ROM 11 (banco alto 7)
+   " ROM 7 AMSDOS:%s\n"     &    -- 41  <- LOAD_ROM 12 (banco alto 7)
    " ROM 8:%s\n"            &    -- 42
    " ROM 9:%s\n"            &    -- 43
    " ROM 10:%s\n"           &    -- 44
@@ -507,19 +512,20 @@ constant OPTM_G_MOUNT_B    : integer := 2;
 constant OPTM_G_TAPE       : integer := 3;
 constant OPTM_G_SNA        : integer := 4;
 constant OPTM_G_CART       : integer := 5;   -- v1.5 (M9): cartucho .CPR del CPC+
-constant OPTM_G_MODEL      : integer := 6;   -- v1.5 (M8): 6128 / 664 / 464 / 464+DDI-1 (radio)
-constant OPTM_G_FLOPPY_TGT : integer := 7;   -- M4B/M4032: Off / Drive A: / Drive B: (radio)
-constant OPTM_G_FLOPPY_FMT : integer := 8;   -- M4C1: la accion de FORMATEAR
-constant OPTM_G_FLOPPY_CPY : integer := 9;   -- M4034: copiar la imagen de la OTRA unidad al disquete
-constant OPTM_G_ROM_OS     : integer := 10;   -- ROM baja
-constant OPTM_G_ROM_FIRST  : integer := 11;   -- banco alto 0; el banco n es 11 + n (hasta 26)
-constant OPTM_G_ROM_LAST   : integer := 26;  -- banco alto 15
-constant OPTM_G_FLIP_JOYS  : integer := 27;  -- M3
-constant OPTM_G_TAPE_SND   : integer := 28;  -- v1.4: oir la cinta mientras carga
-constant OPTM_G_HDMI       : integer := 29;
-constant OPTM_G_CRT        : integer := 30;
-constant OPTM_G_Zoom       : integer := 31;
-constant OPTM_G_Audio      : integer := 32;
+constant OPTM_G_DAN        : integer := 6;   -- v1.6: ROM del Dandanator (los de debajo +1)
+constant OPTM_G_MODEL      : integer := 7;   -- v1.5 (M8): 6128 / 664 / 464 / 464+DDI-1 (radio)
+constant OPTM_G_FLOPPY_TGT : integer := 8;   -- M4B/M4032: Off / Drive A: / Drive B: (radio)
+constant OPTM_G_FLOPPY_FMT : integer := 9;   -- M4C1: la accion de FORMATEAR
+constant OPTM_G_FLOPPY_CPY : integer := 10;   -- M4034: copiar la imagen de la OTRA unidad al disquete
+constant OPTM_G_ROM_OS     : integer := 11;   -- ROM baja
+constant OPTM_G_ROM_FIRST  : integer := 12;   -- banco alto 0; el banco n es 12 + n (hasta 27)
+constant OPTM_G_ROM_LAST   : integer := 27;  -- banco alto 15
+constant OPTM_G_FLIP_JOYS  : integer := 28;  -- M3
+constant OPTM_G_TAPE_SND   : integer := 29;  -- v1.4: oir la cinta mientras carga
+constant OPTM_G_HDMI       : integer := 30;
+constant OPTM_G_CRT        : integer := 31;
+constant OPTM_G_Zoom       : integer := 32;
+constant OPTM_G_Audio      : integer := 33;
 -- M5013: MENU 1.1. Desaparecen "Read disk now", "WRITE BACK TO DISK", "Auto write-back" y
 -- todo el submenu de pruebas del Milestone 5: el modo live es el UNICO modo de la disquetera
 -- y la reescritura es siempre automatica (el interruptor fisico de proteccion del disquete es
@@ -541,7 +547,7 @@ constant OPTM_GROUPS       : OPTM_GTYPE := ( OPTM_G_TEXT + OPTM_G_HEADLINE,     
                                              OPTM_G_TAPE + OPTM_G_LOAD_ROM,            --  6 Tape
                                              OPTM_G_SNA  + OPTM_G_LOAD_ROM,            --  7 Snapshot
                                              OPTM_G_CART + OPTM_G_LOAD_ROM,            --  8 Cartridge (v1.5, M9)
-                                             OPTM_G_LINE,                              -- 9 Line
+                                             OPTM_G_DAN  + OPTM_G_LOAD_ROM,            --  9 Dandanator (v1.6)
 
                                              OPTM_G_SUBMENU,                           -- 10 Model submenu: START
                                              OPTM_G_TEXT + OPTM_G_HEADLINE,            -- 11 Headline "Model"
