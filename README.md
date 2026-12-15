@@ -43,6 +43,53 @@ free`. No `.DSK` file is involved. (The `Syntax error` lines above it are the
 sort of thing `GETTING-STARTED.md` exists to tell you.) On the right, CP/M Plus
 booting off a real disk - `61K TPA, 2 disc drives`.
 
+Installation
+------------
+
+You need the core, three Amstrad ROM files and the settings file, all on the
+MEGA65's SD card.
+
+### 1. Flash the core
+
+Download the [latest release](https://github.com/dfernande132/CPC4Mega65/releases/latest)
+and take the `.cor` for your board: `CPC4MEGA65-CoreCPC-v1.4_r6.cor` for a
+MEGA65 R6 or `..._r3.cor` for an R3/R3A. Copy it to the SD card and flash it
+into a free core slot with the MEGA65's core menu (switch the MEGA65 on while
+holding **No Scroll**; the MEGA65 User's Guide describes the flashing steps).
+The same menu then starts the core from its slot.
+
+### 2. The `/cpc4mega65/` folder
+
+Create a folder called `cpc4mega65` in the root of the SD card. The core reads
+everything it needs from there:
+
+| File | Needed? | What it is |
+|---|---|---|
+| `os6128.rom` | **yes** | CPC 6128 firmware (16 KB) |
+| `basic6128.rom` | **yes** | Locomotive BASIC 1.1 (16 KB) |
+| `amsdos.rom` | **yes** | AMSDOS, the disk system (16 KB) |
+| `m2mcfg` | recommended | settings file, from the same release as the core |
+| `rom01.rom` ... `rom15.rom` | optional | expansion ROMs loaded at power-on, one per bank (not `rom07`, that bank is AMSDOS) |
+
+- **The ROMs are not included**: they are Amstrad firmware. They are all on
+  the [CPCWiki ROM list](https://www.cpcwiki.eu/index.php/ROM_List). Any
+  language works (English, Spanish, French...). Rename the files to exactly
+  the names above, in lower case; each must be exactly 16 KB. (ROMs loaded
+  from the menu may also carry a 128-byte AMSDOS header.)
+- If one of the three mandatory ROMs is missing, the core does not boot and
+  names the file it could not find.
+- **`m2mcfg`** stores the menu settings. Without it the core works but forgets
+  them at every power-off. Always use the one from the same release: its size
+  changes with the menu, and a file of the wrong size is ignored (1.4 does not
+  use the file of 1.2).
+
+### 3. Your software
+
+`.DSK` disks, `.CDT` tapes, `.SNA` snapshots and other `.ROM` files can be
+anywhere on the SD card. Open the menu with the **Help** key and choose
+`Drive A:`, `Tape:`, `Snapshot:` or the `ROMs` submenu. The
+[getting started guide](doc/GETTING-STARTED.md) explains the first commands.
+
 Documentation
 -------------
 
