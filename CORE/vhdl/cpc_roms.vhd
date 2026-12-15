@@ -48,6 +48,18 @@
 --      estado. Al descargar, el CPC pasa un momento por reset (unload_cnt) para que deje de
 --      ver la ROM quitada. Coste: 12 RAMB36 mas.
 --
+--   6. Modelos (v1.5, M8). model_i elige la maquina: 6128, 664, 464 o 464 con DDI-1. Las ROMs
+--      de serie del 464 (OS 1.0 y BASIC 1.0) y del 664 (OS y BASIC 1.1 del 664) van en dos
+--      BRAMs de 32 KB (OS y BASIC, cada una con el 464 en la mitad baja y el 664 en la alta;
+--      16 RAMB36 en total). Llegan por la carga automatica del arranque (ranuras 17..20,
+--      dispositivos C_DEV_CPC_ROM_OS464..BAS664) y son opcionales: si falta una, ese modelo usa
+--      la del 6128 en su lugar. Solo sustituyen a la ROM DE SERIE: una ROM cargada a mano en
+--      OS o en el banco 0 manda en cualquier modelo, igual que en la v1.4. El AMSDOS de serie
+--      (banco 7) existe en el 6128, el 664 y el 464 con DDI-1; en el 464 a secas el banco 7
+--      no se declara, salvo que se cargue una ROM en el desde el menu. El AMSDOS es el mismo
+--      amsdos.rom para todos (el 664 traia la 0.5 y el 6128 la 0.7; el software no lo nota y
+--      asi no se gastan 4 RAMB36 mas).
+--
 -- Dominios: todo lo de QNICE va en flanco de BAJADA (contrato S73 de la Porting Guide, igual que
 -- el puerto B de las BRAMs). rom_map y loading cruzan al dominio del core con xpm_cdc.
 ----------------------------------------------------------------------------------
@@ -76,6 +88,7 @@ entity cpc_roms is
       clk_main_i        : in  std_logic;
       cpu_addr_i        : in  std_logic_vector(13 downto 0);
       rom_bank_i        : in  std_logic_vector(3 downto 0);    -- banco de ROM alta ya filtrado por la MMU
+      model_i           : in  std_logic_vector(1 downto 0);    -- v1.5: 00 6128, 01 664, 10 464, 11 464+DDI-1
       lower_q_o         : out std_logic_vector(7 downto 0);
       upper_q_o         : out std_logic_vector(7 downto 0);
       rom_map_o         : out std_logic_vector(15 downto 0);   -- bancos que existen
@@ -87,6 +100,8 @@ architecture synthesis of cpc_roms is
 
    constant C_SLOTS          : natural := 17;
    constant C_SLOT_OS        : natural := 16;
+   constant C_SLOT_M_FIRST   : natural := 17;   -- v1.5: 17 OS464, 18 BASIC464, 19 OS664, 20 BASIC664
+   constant C_ALL_SLOTS      : natural := 21;
 
    -- Protocolo CSR de M2M (M2M/rom/sysdef.asm, CRTROM_CSR_*; mismos valores que qnice_csr.vhd)
    constant C_CSR_WINDOW     : std_logic_vector(15 downto 0) := x"FFFF";
@@ -152,6 +167,24 @@ architecture synthesis of cpc_roms is
    signal lower_act_q        : std_logic_vector(7 downto 0);
    signal upper_act_q        : std_logic_vector(7 downto 0);
 
+   -- Modelos (punto 6 de la cabecera)
+   signal m_slot             : unsigned(1 downto 0);    -- ranura - 17
+   signal m_we               : std_logic;
+   signal m_os_we            : std_logic;
+   signal m_bas_we           : std_logic;
+   signal m_present          : std_logic_vector(3 downto 0) := (others => '0');
+   signal main_m_present     : std_logic_vector(3 downto 0);
+   signal main_present7      : std_logic;
+   signal main_rom_map       : std_logic_vector(15 downto 0);
+   signal model_r            : std_logic_vector(1 downto 0) := (others => '0');
+   signal m_half             : std_logic;               -- '1' = mitad del 664
+   signal m_os_q             : std_logic_vector(7 downto 0);
+   signal m_bas_q            : std_logic_vector(7 downto 0);
+   signal m_os_ok            : std_logic;               -- el modelo tiene su OS cargado
+   signal m_bas_ok           : std_logic;               -- el modelo tiene su BASIC cargado
+   signal dflt_os_sel_q      : std_logic_vector(7 downto 0);
+   signal dflt_b0_sel_q      : std_logic_vector(7 downto 0);
+
    pure function str2data(str : string; index : integer) return std_logic_vector is
    begin
       if index + 1 <= str'length then
@@ -178,6 +211,15 @@ begin
                  else '0';
    upper_b_we <= bram_we when slot /= C_SLOT_OS else '0';
    lower_b_we <= bram_we when slot  = C_SLOT_OS else '0';
+
+   -- v1.5 (M8): ROMs de serie de los otros modelos (ranuras 17..20)
+   m_slot   <= to_unsigned(slot - C_SLOT_M_FIRST, 2) when slot >= C_SLOT_M_FIRST and slot < C_ALL_SLOTS
+               else "00";
+   m_we     <= '1' when data_wr = '1' and eff_skip = '0' and eff_offset < C_ROM_SIZE and
+                        slot >= C_SLOT_M_FIRST and slot < C_ALL_SLOTS
+               else '0';
+   m_os_we  <= m_we and not m_slot(0);
+   m_bas_we <= m_we and m_slot(0);
 
    -- Copia de serie: solo la carga automatica (CSR en IDLE) de las tres ranuras de serie
    dflt_we(0) <= bram_we when slot = C_SLOT_OS and status(C_SLOT_OS) = C_REQ_IDLE else '0';
@@ -209,9 +251,12 @@ begin
          -- Datos. La escritura duplicada de un mismo byte (QNICE puede mantener we mas de un
          -- ciclo) no altera nada: la BRAM se reescribe con lo mismo, y la suma de la cabecera
          -- solo avanza cuando llega el byte que toca (offset = hdr_next).
-         if data_wr = '1' and slot < C_SLOTS then
+         if data_wr = '1' and slot < C_ALL_SLOTS then
             if bram_we = '1' then
                present(slot) <= '1';
+            end if;
+            if m_we = '1' then
+               m_present(to_integer(m_slot)) <= '1';
             end if;
 
             if offset = 0 then
@@ -375,6 +420,23 @@ begin
    -- mientras se carga una ROM, y en ese rato el CPC esta en reset (loading_o).
    ----------------------------------------------------------------------------------------------
 
+   -- ROMs de serie del 464 y del 664 (punto 6): mitad baja 464, mitad alta 664
+   i_model_os : entity work.dualport_2clk_ram
+      generic map (ADDR_WIDTH => 15, DATA_WIDTH => 8, FALLING_A => false, FALLING_B => true)
+      port map (
+         clock_a => clk_main_i, address_a => m_half & cpu_addr_i, data_a => (others => '0'), wren_a => '0',
+         q_a => m_os_q,
+         clock_b => qnice_clk_i, address_b => m_slot(1) & std_logic_vector(eff_offset(13 downto 0)),
+         data_b => qnice_data_i(7 downto 0), wren_b => m_os_we, q_b => open);
+
+   i_model_basic : entity work.dualport_2clk_ram
+      generic map (ADDR_WIDTH => 15, DATA_WIDTH => 8, FALLING_A => false, FALLING_B => true)
+      port map (
+         clock_a => clk_main_i, address_a => m_half & cpu_addr_i, data_a => (others => '0'), wren_a => '0',
+         q_a => m_bas_q,
+         clock_b => qnice_clk_i, address_b => m_slot(1) & std_logic_vector(eff_offset(13 downto 0)),
+         data_b => qnice_data_i(7 downto 0), wren_b => m_bas_we, q_b => open);
+
    -- Copias de serie (punto 5): OS, BASIC y AMSDOS tal como los dejo la carga automatica
    i_dflt_os : entity work.dualport_2clk_ram
       generic map (ADDR_WIDTH => 14, DATA_WIDTH => 8, FALLING_A => false, FALLING_B => true)
@@ -406,30 +468,58 @@ begin
    begin
       if rising_edge(clk_main_i) then
          main_bank_d <= rom_bank_i;
+         -- v1.5: el modelo solo cambia con el CPC en reset (main.vhd); registrarlo aqui saca
+         -- la logica de "que ROM de serie toca" del camino de la CPU.
+         model_r  <= model_i;
+         m_os_ok  <= '0';
+         m_bas_ok <= '0';
+         if model_i(1) = '1' then           -- 464 (con o sin DDI-1)
+            m_os_ok  <= main_m_present(0);
+            m_bas_ok <= main_m_present(1);
+         elsif model_i(0) = '1' then        -- 664
+            m_os_ok  <= main_m_present(2);
+            m_bas_ok <= main_m_present(3);
+         end if;
       end if;
    end process p_bank_d;
 
-   lower_q_o <= dflt_os_q when main_use_dflt(0) = '1' else lower_act_q;
-   upper_q_o <= dflt_b0_q when main_use_dflt(1) = '1' and main_bank_d = x"0" else
-                dflt_b7_q when main_use_dflt(2) = '1' and main_bank_d = x"7" else
+   m_half <= not model_r(1);   -- solo importa cuando el modelo es 464 (0) o 664 (1)
+
+   -- ROM de serie del modelo, o la del 6128 si ese modelo no tiene la suya
+   dflt_os_sel_q <= m_os_q  when m_os_ok  = '1' else dflt_os_q;
+   dflt_b0_sel_q <= m_bas_q when m_bas_ok = '1' else dflt_b0_q;
+
+   lower_q_o <= dflt_os_sel_q when main_use_dflt(0) = '1' else lower_act_q;
+   upper_q_o <= dflt_b0_sel_q when main_use_dflt(1) = '1' and main_bank_d = x"0" else
+                dflt_b7_q     when main_use_dflt(2) = '1' and main_bank_d = x"7" else
                 upper_act_q;
+
+   -- Banco 7: con el AMSDOS de serie, solo si el modelo lo trae (todos menos el 464 a secas);
+   -- con una ROM cargada a mano, si esta cargada.
+   rom_map_o(15 downto 8) <= main_rom_map(15 downto 8);
+   rom_map_o(7)           <= (not model_r(1) or model_r(0)) when main_use_dflt(2) = '1' else main_present7;
+   rom_map_o(6 downto 0)  <= main_rom_map(6 downto 0);
 
    i_cdc_rom_map : xpm_cdc_array_single
       generic map (
-         WIDTH => 20
+         WIDTH => 24
       )
       port map (
          src_clk                => qnice_clk_i,
          src_in(15 downto 8)    => present(15 downto 8),
-         src_in(7)              => present(7) or use_dflt(2),   -- AMSDOS de serie
+         src_in(7)              => present(7),       -- el AMSDOS de serie se decide en el core (modelo)
          src_in(6 downto 1)     => present(6 downto 1),
          src_in(0)              => '1',              -- BASIC: el banco 0 existe siempre
          src_in(16)             => qnice_loading,
          src_in(19 downto 17)   => use_dflt,
+         src_in(23 downto 20)   => m_present,
          dest_clk               => clk_main_i,
-         dest_out(15 downto 0)  => rom_map_o,
+         dest_out(15 downto 0)  => main_rom_map,
          dest_out(16)           => loading_o,
-         dest_out(19 downto 17) => main_use_dflt
+         dest_out(19 downto 17) => main_use_dflt,
+         dest_out(23 downto 20) => main_m_present
       ); -- i_cdc_rom_map
+
+   main_present7 <= main_rom_map(7);
 
 end architecture synthesis;

@@ -52,17 +52,43 @@ where it was taken. Nothing has to be typed.
 - Versions 1, 2 and 3 of the format are understood, including the compressed
   memory blocks of version 3.
 - 64 KB and 128 KB snapshots both work.
-- **Snapshots taken on a 464 or 664 need that machine's ROMs** whenever the
-  game uses the firmware, which is most of them: the firmware's jump blocks in
-  the saved RAM point into the 464/664 ROM, and with the 6128 ROM the CPC
-  crashes and resets. Byte `0x6D` of the file says the model (0 = 464, 1 = 664,
-  2 = 6128). Load the 464 (or 664) OS into `OS:` and its BASIC into
-  `ROM 0 BASIC:` first, then the snapshot. Games that switch both ROMs off run
-  either way.
+- **Snapshots choose their model** (1.5). Byte `0x6D` of a version 2 or 3
+  file says the machine it was taken on (0 = 464, 1 = 664, 2 = 6128) and the
+  core becomes that machine, with its ROMs and its RAM, until the next reset;
+  a snapshot of more than 64 KB always runs as a 6128. This needs the 464/664
+  ROM files described under *Models*: without them a 464 snapshot gets the
+  6128 ROMs, and most games crash because the firmware jump blocks in the
+  saved RAM point into the 464 ROM. Version 1 files do not say their model and
+  run on the one chosen in the menu.
 - Files that are not snapshots are refused with "Not a CPC snapshot", and the
   CPC simply restarts.
 - Space on the `Snapshot:` line only clears the name: the program that is
   running keeps running. Reset the CPC to leave it.
+
+Models
+------
+
+The `Model` submenu turns the core into a `CPC 6128` (the default), a
+`CPC 664`, a `CPC 464`, or a `CPC 464+DDI-1` (a 464 with Amstrad's disc
+interface). Changing it resets the CPC.
+
+- The 464 and 664 have 64 KB of RAM. Programs that need 128 KB only work on
+  the 6128.
+- Each model boots with its own ROMs if they are on the SD card, in
+  `/cpc4mega65/`:
+
+  | Model | OS | BASIC |
+  |---|---|---|
+  | 6128 | `os6128.rom` (mandatory) | `basic6128.rom` (mandatory) |
+  | 664 | `os664.rom` | `basic664.rom` |
+  | 464 | `os464.rom` | `basic464.rom` (BASIC 1.0) |
+
+  The 464 and 664 files are optional: a missing one is replaced by the 6128
+  file, so the machine still starts. They are read only at power-on.
+- AMSDOS (`amsdos.rom`) is shared by the 6128, the 664 and the 464+DDI-1. The
+  plain 464 has no AMSDOS, like the real one, so it starts in tape mode.
+- An OS or BASIC loaded from the `ROMs` submenu replaces the model's own on
+  any model, until you remove it with Space.
 
 ROMs
 ----
@@ -80,10 +106,9 @@ when it starts.
   so its RSX commands work and `|HELP` (if the ROM provides it) lists it.
 - Files bigger than 16 KB (plus header) are refused with "ROM larger than 16 KB".
 - **Removing a ROM** (Space on its line) resets the CPC. A free bank becomes
-  empty again; `OS`, `ROM 0` and `ROM 7` go back to the 6128 ROMs loaded at
-  power-on, so the 464 ROMs needed for a 464 snapshot can be swapped out the
-  same way. A failed load in those three lines also leaves the 6128 ROM in
-  place.
+  empty again; `OS`, `ROM 0` and `ROM 7` go back to the ROMs of the current
+  model loaded at power-on. A failed load in those three lines also leaves
+  that ROM in place.
 
 ### Loading ROMs at every power-on
 

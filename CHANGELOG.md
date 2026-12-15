@@ -1,6 +1,31 @@
 CPC4MEGA65 Changelog
 ====================
 
+Version 1.5 (build M8001) - not released yet
+--------------------------------------------
+
+**CPC 464 and 664.** Milestone 8, the first half of version 1.5. Both boards
+meet timing (R6 and R3) and a first test on MEGA65 hardware went well.
+
+- New `Model` submenu: `CPC 6128` (default), `CPC 664`, `CPC 464` and
+  `CPC 464+DDI-1` (a 464 with its disc interface, so with AMSDOS). Changing
+  the model resets the CPC.
+- The 464 and 664 have 64 KB of RAM: the MMU ignores the 128 KB banking
+  writes, as on the real machines.
+- Their ROMs are optional files in `/cpc4mega65/`, loaded at power-on:
+  `os464.rom` + `basic464.rom` (OS and BASIC 1.0) and `os664.rom` +
+  `basic664.rom`. A missing file is replaced by the 6128 one. AMSDOS is the
+  same `amsdos.rom` for every model that has a drive. They take 16 RAMB36.
+- Snapshots switch model on their own: byte `0x6D` of a version 2 or 3
+  `.SNA` (0 = 464, 1 = 664, 2 = 6128), and any snapshot with more than 64 KB
+  runs as a 6128, as in the MiSTer core. The next reset goes back to the menu
+  model. 464 snapshots such as Donkey Kong or 1942 no longer need the 464
+  ROMs loaded by hand.
+- An OS or BASIC loaded from the `ROMs` submenu still wins over the model's
+  own, on any model.
+- The menu grows to 70 lines: the `m2mcfg` of 1.4 is ignored and the release
+  needs its new 70-byte `m2mcfg`.
+
 Version 1.4 (build M7002)
 -------------------------
 

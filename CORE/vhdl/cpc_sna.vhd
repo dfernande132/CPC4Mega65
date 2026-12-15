@@ -14,6 +14,12 @@
 -- (ampliaciones de mas de 128 KB) se saltan. Una instantanea de 464 o 664 se carga sobre el 6128
 -- tal cual; este core no cambia de modelo (eso es el Milestone 8).
 --
+-- v1.5 (M8): la cabecera dice para que modelo se hizo la instantanea (byte 0x6D desde la
+-- version 2: 0 = 464, 1 = 664, 2 = 6128) y este bloque lo saca por sna_model_o, con el mismo
+-- criterio que Amstrad.sv: mas de 64 KB de memoria es siempre un 6128, y una version 1 (sin ese
+-- byte) no dice nada (sna_model_ok_o = '0': se queda el modelo del menu). main.vhd cambia de
+-- modelo con el pulso de sna_load y vuelve al del menu con el siguiente reset.
+--
 -- COMO LLEGAN LOS BYTES. Por el mecanismo de carga manual de M2M (OPTM_G_LOAD_ROM): el Shell
 -- escribe el fichero byte a byte en las ventanas de datos de este dispositivo y al final pone
 -- el CSR en OK. A diferencia de las ROMs, el destino (la RAM del CPC) vive en el reloj del core,
@@ -67,7 +73,9 @@ entity cpc_sna is
       sna_ppi_c_o       : out std_logic_vector(7 downto 0);
       sna_ppi_control_o : out std_logic_vector(7 downto 0);
       sna_psg_addr_o    : out std_logic_vector(3 downto 0);
-      sna_psg_regs_o    : out std_logic_vector(127 downto 0)
+      sna_psg_regs_o    : out std_logic_vector(127 downto 0);
+      sna_model_o       : out std_logic_vector(1 downto 0);   -- v1.5: 00 6128, 01 664, 10 464
+      sna_model_ok_o    : out std_logic                       -- '1' = la instantanea dice su modelo
    );
 end entity cpc_sna;
 
@@ -138,6 +146,8 @@ architecture synthesis of cpc_sna is
 
    signal sig_ok             : std_logic := '0';
    signal mem_size           : unsigned(15 downto 0) := to_unsigned(64, 16);
+   signal r_version          : unsigned(7 downto 0) := (others => '0');   -- v1.5: byte 0x10
+   signal r_model            : unsigned(7 downto 0) := (others => '0');   -- v1.5: byte 0x6D
    signal chunk_start        : unsigned(19 downto 0);
 
    signal chunk_name         : std_logic_vector(31 downto 0) := (others => '0');
@@ -417,6 +427,8 @@ begin
                   r_psg_regs    <= (others => '0');
                   r_ppi_control <= x"9B";
                   mem_size      <= to_unsigned(64, 16);
+                  r_version     <= (others => '0');
+                  r_model       <= (others => '0');
                   chunk_name    <= (others => '0');
                   chunk_len     <= (others => '0');
                   chunk_rem     <= (others => '0');
@@ -481,6 +493,8 @@ begin
                      when 16#58# => r_ppi_c       <= ev_byte;
                      when 16#59# => r_ppi_control <= ev_byte;
                      when 16#5A# => r_psg_addr    <= ev_byte(3 downto 0);
+                     when 16#10# => r_version <= unsigned(ev_byte);
+                     when 16#6D# => r_model   <= unsigned(ev_byte);
                      when 16#6B# => mem_size(7 downto 0)  <= unsigned(ev_byte);
                      when 16#6C# => mem_size(15 downto 8) <= unsigned(ev_byte);
                      when others => null;
@@ -646,5 +660,13 @@ begin
    sna_ppi_control_o <= r_ppi_control;
    sna_psg_addr_o    <= r_psg_addr;
    sna_psg_regs_o    <= r_psg_regs;
+
+   -- v1.5 (M8): modelo de la instantanea (Amstrad.sv, bytes 0x6C y 0x6D). Los Plus (4, 5, 6)
+   -- y los valores desconocidos se cargan como 6128, que es el que tiene el mapa de 128 KB.
+   sna_model_o    <= "00" when mem_size > 64 else
+                     "10" when r_model = 0 else
+                     "01" when r_model = 1 else
+                     "00";
+   sna_model_ok_o <= '1' when mem_size > 64 or r_version >= 2 else '0';
 
 end architecture synthesis;

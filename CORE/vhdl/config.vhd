@@ -96,7 +96,8 @@ constant SCR_WELCOME : string :=
    -- efecto funcional. Se anota aqui para que la equivalencia quede escrita y no supuesta.
    -- v1.4: primera build de M6 (ROMs) + M7 (cinta y snapshots). Numero de build M7001: la
    -- release toma el del ultimo milestone que entra. M7002: Espacio descarga cinta, SNA y ROMs.
-   "Status: v1.4 (M7002)\n\n" &
+   -- v1.5: M8001 = modelos 464 / 664 / 6128 (Milestone 8).
+   "Status: v1.5 (M8001)\n\n" &
 
    "Based on MiSTer-devel/Amstrad_MiSTer\n" &
    "Powered by MiSTer2MEGA65,\n" &
@@ -104,7 +105,7 @@ constant SCR_WELCOME : string :=
 
    "CPC Core includes:\n" &
    " - PAL video\n" &
-   " - Native CPC6128 (128k RAM)\n" &
+   " - CPC 6128, 664 and 464 models\n" &
    " - Keyboard\n" &
    " - Disk drives A: and B: (.DSK)\n" &
    " - MEGA65 internal floppy as a\n" &
@@ -335,7 +336,9 @@ constant OPTM_S_SAVING     : string := "<Saving>";          -- the internal writ
 -- v1.4: OPTM_SIZE = 61 (cinta, snapshot y submenu de ROMs). Tampoco coincide con ninguno de
 -- los anteriores (36, 37, 40, 49, 50, 53), asi que un m2mcfg viejo se ignora. La release lleva
 -- su m2mcfg nuevo de 61 bytes.
-constant OPTM_SIZE         : natural := 61;  -- amount of items including empty lines:
+-- v1.5: OPTM_SIZE = 70 (submenu del modelo, 9 lineas). Tampoco coincide con ninguno de los
+-- anteriores, asi que un m2mcfg de la 1.4 se ignora; la release lleva su m2mcfg nuevo de 70 bytes.
+constant OPTM_SIZE         : natural := 70;  -- amount of items including empty lines:
                                              -- needs to be equal to the number of lines in OPTM_ITEMS and amount of items in OPTM_GROUPS
                                              -- IMPORTANT: If SAVE_SETTINGS is true and OPTM_SIZE changes: Make sure to re-generate and
                                              -- and re-distribute the config file. You can make a new one using M2M/tools/make_config.sh
@@ -343,7 +346,7 @@ constant OPTM_SIZE         : natural := 61;  -- amount of items including empty 
 -- Net size of the Options menu on the screen in characters (excluding the frame, which is hardcoded to two characters)
 -- Without submenus: Use OPTM_SIZE as height, otherwise count how large the actually visible main menu is.
 constant OPTM_DX           : natural := 23;
-constant OPTM_DY           : natural := 21;  -- v1.4: el menu principal (21 lineas visibles) y el
+constant OPTM_DY           : natural := 22;  -- v1.5: +1 por la linea "Model: %s" del menu principal  -- v1.4: el menu principal (21 lineas visibles) y el
                                              -- submenu de ROMs (21: lineas 21..41) son los mas altos.  -- M4044: 40 lineas menos las 15 del submenu de
                                              -- disquetera, las 7 del de HDMI y las 2 gemelas que
                                              -- NUNCA se ven a la vez. OPTM_DY cuenta lineas
@@ -378,7 +381,7 @@ constant OPTM_DY           : natural := 21;  -- v1.4: el menu principal (21 line
 --      tambien el unico modo con H_PIXELS < 720.
 constant OPTM_ITEMS        : string :=
 
-   " Amstrad CPC 6128\n"    &    -- 0
+   " Amstrad CPC\n"         &    -- 0   v1.5: ya no es solo el 6128
    "\n"                     &    -- 1
    " Drive A:%s\n"          &    -- 2   <- unidad 0 del u765 (primera linea OPTM_G_MOUNT_DRV)
    " Drive A:INTERNAL\n"    &    -- 3   gemela de TEXTO de la linea 2
@@ -389,6 +392,18 @@ constant OPTM_ITEMS        : string :=
    " Tape:%s\n"             &    -- 6   <- LOAD_ROM 0 (C_DEV_CPC_TAPE)
    " Snapshot:%s\n"         &    -- 7   <- LOAD_ROM 1 (C_DEV_CPC_SNA)
    "\n"                     &    -- 8
+   -- v1.5 (M8): submenu del modelo. El "%s" lo resuelve el framework con el item elegido del
+   -- grupo (igual que el de la disquetera): "Model: CPC 6128". Cambiar de modelo reinicia el
+   -- CPC (main.vhd, model_rst_cnt). Todo lo de debajo baja 9 lineas (C_MENU_* en mega65.vhd).
+   " Model: %s\n"           &    -- 9   submenu modelo: inicio
+   " Model (CPC resets)\n"  &    -- 10
+   "\n"                     &    -- 11
+   " CPC 6128\n"            &    -- 12  <- C_MENU_MODEL_6128 (por defecto)
+   " CPC 664\n"             &    -- 13  <- C_MENU_MODEL_664
+   " CPC 464\n"             &    -- 14  <- C_MENU_MODEL_464
+   " CPC 464+DDI-1\n"       &    -- 15  <- C_MENU_MODEL_464DDI (464 con su disquetera: AMSDOS)
+   "\n"                     &    -- 16
+   " Back to main menu\n"   &    -- 17  submenu modelo: fin
    -- M4032: todo lo de la disquetera fisica pasa a un SUBMENU.
    --
    -- Por que: "FORMAT WHOLE DISK !!" destruye un disquete entero y estaba en el menu
@@ -404,64 +419,64 @@ constant OPTM_ITEMS        : string :=
    -- (CORE/m2m-rom/m2m-rom.asm), que hoy devuelve 0 = sin cadena propia; el framework
    -- muestra entonces el item seleccionado del grupo del submenu, que es justo lo que
    -- queremos: "Internal floppy: Drive A:".
-   " Internal floppy: %s\n" &    -- 9   submenu: inicio
-   " Internal floppy\n"     &    -- 10
-   "\n"                     &    -- 11
-   " Off\n"                 &    -- 12  <- C_MENU_FLOPPY_OFF (por defecto)
-   " Drive A:\n"            &    -- 13  <- C_MENU_FLOPPY_A
-   " Drive B:\n"            &    -- 14  <- C_MENU_FLOPPY_B
-   "\n"                     &    -- 15
-   " FORMAT WHOLE DISK !!\n" &   -- 16  <- C_MENU_FLOPPY_FMT (DESTRUYE EL DISQUETE ENTERO)
-   " COPY IMAGE TO DISK !!\n" &  -- 17  <- C_MENU_FLOPPY_COPY (DESTRUYE EL DISQUETE ENTERO)
-   "\n"                     &    -- 18
-   " Back to main menu\n"   &    -- 19  submenu: fin
+   " Internal floppy: %s\n" &    -- 18  submenu: inicio
+   " Internal floppy\n"     &    -- 19
+   "\n"                     &    -- 20
+   " Off\n"                 &    -- 21  <- C_MENU_FLOPPY_OFF (por defecto)
+   " Drive A:\n"            &    -- 22  <- C_MENU_FLOPPY_A
+   " Drive B:\n"            &    -- 23  <- C_MENU_FLOPPY_B
+   "\n"                     &    -- 24
+   " FORMAT WHOLE DISK !!\n" &   -- 25  <- C_MENU_FLOPPY_FMT (DESTRUYE EL DISQUETE ENTERO)
+   " COPY IMAGE TO DISK !!\n" &  -- 26  <- C_MENU_FLOPPY_COPY (DESTRUYE EL DISQUETE ENTERO)
+   "\n"                     &    -- 27
+   " Back to main menu\n"   &    -- 28  submenu: fin
    -- v1.4 (M6): submenu de ROMs. La cabecera NO lleva "%s": con %s el framework buscaria el
    -- item seleccionado de un grupo del submenu, y aqui solo hay lineas LOAD_ROM, que nunca
    -- quedan seleccionadas -> fatal ERR_F_MENUNGRP (M2M/rom/options.asm, OPTM_CB_SHOW).
    -- Las ROMs que se cargan solas al arrancar (OS, BASIC, AMSDOS y las romNN.rom opcionales
    -- de /cpc4mega65) siguen mostrando "<Load>": el framework solo pone nombre a lo que se
    -- carga desde el menu.
-   " ROMs\n"                &    -- 20  submenu ROMs: inicio
-   " ROMs (reset on load)\n" &   -- 21
-   "\n"                     &    -- 22
-   " OS:%s\n"               &    -- 23  <- LOAD_ROM 2 (ROM baja: firmware)
-   " ROM 0 BASIC:%s\n"      &    -- 24  <- LOAD_ROM 3 (banco alto 0)
-   " ROM 1:%s\n"            &    -- 25
-   " ROM 2:%s\n"            &    -- 26
-   " ROM 3:%s\n"            &    -- 27
-   " ROM 4:%s\n"            &    -- 28
-   " ROM 5:%s\n"            &    -- 29
-   " ROM 6:%s\n"            &    -- 30
-   " ROM 7 AMSDOS:%s\n"     &    -- 31  <- LOAD_ROM 10 (banco alto 7)
-   " ROM 8:%s\n"            &    -- 32
-   " ROM 9:%s\n"            &    -- 33
-   " ROM 10:%s\n"           &    -- 34
-   " ROM 11:%s\n"           &    -- 35
-   " ROM 12:%s\n"           &    -- 36
-   " ROM 13:%s\n"           &    -- 37
-   " ROM 14:%s\n"           &    -- 38
-   " ROM 15:%s\n"           &    -- 39
-   "\n"                     &    -- 40
-   " Back to main menu\n"   &    -- 41  submenu ROMs: fin
-   "\n"                     &    -- 42
-   " Swap joystick ports\n" &    -- 43  <- C_MENU_FLIP_JOYS
-   " Tape sound\n"          &    -- 44  <- C_MENU_TAPE_SOUND (v1.4)
-   "\n"                     &    -- 45
-   " HDMI: %s\n"            &    -- 46  submenu HDMI: inicio
-   " HDMI Settings\n"       &    -- 47
-   "\n"                     &    -- 48
-   " 720p 50 Hz 16:9\n"     &    -- 49  <- C_MENU_HDMI_16_9_50
-   " 576p 50 Hz 4:3\n"      &    -- 50  <- C_MENU_HDMI_4_3_50
-   " 576p 50 Hz 5:4\n"      &    -- 51  <- C_MENU_HDMI_5_4_50
-   "\n"                     &    -- 52
-   " Back to main menu\n"   &    -- 53  submenu HDMI: fin
+   " ROMs\n"                &    -- 29  submenu ROMs: inicio
+   " ROMs (reset on load)\n" &   -- 30
+   "\n"                     &    -- 31
+   " OS:%s\n"               &    -- 32  <- LOAD_ROM 2 (ROM baja: firmware)
+   " ROM 0 BASIC:%s\n"      &    -- 33  <- LOAD_ROM 3 (banco alto 0)
+   " ROM 1:%s\n"            &    -- 34
+   " ROM 2:%s\n"            &    -- 35
+   " ROM 3:%s\n"            &    -- 36
+   " ROM 4:%s\n"            &    -- 37
+   " ROM 5:%s\n"            &    -- 38
+   " ROM 6:%s\n"            &    -- 39
+   " ROM 7 AMSDOS:%s\n"     &    -- 40  <- LOAD_ROM 10 (banco alto 7)
+   " ROM 8:%s\n"            &    -- 41
+   " ROM 9:%s\n"            &    -- 42
+   " ROM 10:%s\n"           &    -- 43
+   " ROM 11:%s\n"           &    -- 44
+   " ROM 12:%s\n"           &    -- 45
+   " ROM 13:%s\n"           &    -- 46
+   " ROM 14:%s\n"           &    -- 47
+   " ROM 15:%s\n"           &    -- 48
+   "\n"                     &    -- 49
+   " Back to main menu\n"   &    -- 50  submenu ROMs: fin
+   "\n"                     &    -- 51
+   " Swap joystick ports\n" &    -- 52  <- C_MENU_FLIP_JOYS
+   " Tape sound\n"          &    -- 53  <- C_MENU_TAPE_SOUND (v1.4)
    "\n"                     &    -- 54
-   " HDMI: CRT emulation\n" &    -- 55  <- C_MENU_CRT_EMULATION
-   " HDMI: Zoom-in\n"       &    -- 56  <- C_MENU_HDMI_ZOOM
-   " Audio improvements\n"  &    -- 57  <- C_MENU_IMPROVE_AUDIO
-   "\n"                     &    -- 58
-   " Close Menu\n"          &    -- 59
-   " CPC4MEGA65 V1.4\n";         -- 60
+   " HDMI: %s\n"            &    -- 55  submenu HDMI: inicio
+   " HDMI Settings\n"       &    -- 56
+   "\n"                     &    -- 57
+   " 720p 50 Hz 16:9\n"     &    -- 58  <- C_MENU_HDMI_16_9_50
+   " 576p 50 Hz 4:3\n"      &    -- 59  <- C_MENU_HDMI_4_3_50
+   " 576p 50 Hz 5:4\n"      &    -- 60  <- C_MENU_HDMI_5_4_50
+   "\n"                     &    -- 61
+   " Back to main menu\n"   &    -- 62  submenu HDMI: fin
+   "\n"                     &    -- 63
+   " HDMI: CRT emulation\n" &    -- 64  <- C_MENU_CRT_EMULATION
+   " HDMI: Zoom-in\n"       &    -- 65  <- C_MENU_HDMI_ZOOM
+   " Audio improvements\n"  &    -- 66  <- C_MENU_IMPROVE_AUDIO
+   "\n"                     &    -- 67
+   " Close Menu\n"          &    -- 68
+   " CPC4MEGA65 V1.5\n";         -- 69
 
 -- define your own constants here and choose meaningful names
 -- make sure that your first group uses the value 1 (0 means "no menu item", such as text and line),
@@ -481,18 +496,19 @@ constant OPTM_G_MOUNT_B    : integer := 2;
 -- extensiones ensena el navegador: make_rom.sh los exporta como CPC_GRP_*.
 constant OPTM_G_TAPE       : integer := 3;
 constant OPTM_G_SNA        : integer := 4;
-constant OPTM_G_FLOPPY_TGT : integer := 5;   -- M4B/M4032: Off / Drive A: / Drive B: (radio)
-constant OPTM_G_FLOPPY_FMT : integer := 6;   -- M4C1: la accion de FORMATEAR
-constant OPTM_G_FLOPPY_CPY : integer := 7;   -- M4034: copiar la imagen de la OTRA unidad al disquete
-constant OPTM_G_ROM_OS     : integer := 8;   -- ROM baja
-constant OPTM_G_ROM_FIRST  : integer := 9;   -- banco alto 0; el banco n es 9 + n (hasta 24)
-constant OPTM_G_ROM_LAST   : integer := 24;  -- banco alto 15
-constant OPTM_G_FLIP_JOYS  : integer := 25;  -- M3
-constant OPTM_G_TAPE_SND   : integer := 26;  -- v1.4: oir la cinta mientras carga
-constant OPTM_G_HDMI       : integer := 27;
-constant OPTM_G_CRT        : integer := 28;
-constant OPTM_G_Zoom       : integer := 29;
-constant OPTM_G_Audio      : integer := 30;
+constant OPTM_G_MODEL      : integer := 5;   -- v1.5 (M8): 6128 / 664 / 464 / 464+DDI-1 (radio)
+constant OPTM_G_FLOPPY_TGT : integer := 6;   -- M4B/M4032: Off / Drive A: / Drive B: (radio)
+constant OPTM_G_FLOPPY_FMT : integer := 7;   -- M4C1: la accion de FORMATEAR
+constant OPTM_G_FLOPPY_CPY : integer := 8;   -- M4034: copiar la imagen de la OTRA unidad al disquete
+constant OPTM_G_ROM_OS     : integer := 9;   -- ROM baja
+constant OPTM_G_ROM_FIRST  : integer := 10;   -- banco alto 0; el banco n es 10 + n (hasta 25)
+constant OPTM_G_ROM_LAST   : integer := 25;  -- banco alto 15
+constant OPTM_G_FLIP_JOYS  : integer := 26;  -- M3
+constant OPTM_G_TAPE_SND   : integer := 27;  -- v1.4: oir la cinta mientras carga
+constant OPTM_G_HDMI       : integer := 28;
+constant OPTM_G_CRT        : integer := 29;
+constant OPTM_G_Zoom       : integer := 30;
+constant OPTM_G_Audio      : integer := 31;
 -- M5013: MENU 1.1. Desaparecen "Read disk now", "WRITE BACK TO DISK", "Auto write-back" y
 -- todo el submenu de pruebas del Milestone 5: el modo live es el UNICO modo de la disquetera
 -- y la reescritura es siempre automatica (el interruptor fisico de proteccion del disquete es
@@ -504,7 +520,7 @@ type OPTM_GTYPE is array (0 to OPTM_SIZE - 1) of integer range 0 to 2**OPTM_GTC-
 -- define your menu groups: which menu items are belonging together to form a group?
 -- where are separator lines? which items should be selected by default?
 -- make sure that you have exactly the same amount of entries here than in OPTM_ITEMS and defined by OPTM_SIZE
-constant OPTM_GROUPS       : OPTM_GTYPE := ( OPTM_G_TEXT + OPTM_G_HEADLINE,            --  0 Headline "Amstrad CPC 6128"
+constant OPTM_GROUPS       : OPTM_GTYPE := ( OPTM_G_TEXT + OPTM_G_HEADLINE,            --  0 Headline "Amstrad CPC"
                                              OPTM_G_LINE,                              --  1 Line
 
                                              OPTM_G_MOUNT_A + OPTM_G_MOUNT_DRV + OPTM_G_START + OPTM_DEP2(OPTM_G_FLOPPY_TGT, 0, 2),  --  2 Drive A: imagen
@@ -515,63 +531,73 @@ constant OPTM_GROUPS       : OPTM_GTYPE := ( OPTM_G_TEXT + OPTM_G_HEADLINE,     
                                              OPTM_G_SNA  + OPTM_G_LOAD_ROM,            --  7 Snapshot
                                              OPTM_G_LINE,                              --  8 Line
 
-                                             OPTM_G_SUBMENU,                           --  9 Floppy submenu: START
-                                             OPTM_G_TEXT + OPTM_G_HEADLINE,            -- 10 Headline "Internal floppy"
+                                             OPTM_G_SUBMENU,                           --  9 Model submenu: START
+                                             OPTM_G_TEXT + OPTM_G_HEADLINE,            -- 10 Headline "Model"
                                              OPTM_G_LINE,                              -- 11 Line
-                                             OPTM_G_FLOPPY_TGT + OPTM_G_STDSEL,        -- 12 Off, por defecto
-                                             OPTM_G_FLOPPY_TGT,                        -- 13 Drive A:
-                                             OPTM_G_FLOPPY_TGT,                        -- 14 Drive B:
-                                             OPTM_G_LINE,                              -- 15 Line
-                                             OPTM_G_FLOPPY_FMT + OPTM_G_SINGLESEL,     -- 16 FORMAT WHOLE DISK !!
-                                             OPTM_G_FLOPPY_CPY + OPTM_G_SINGLESEL,     -- 17 COPY IMAGE TO DISK !!
-                                             OPTM_G_LINE,                              -- 18 Line
-                                             OPTM_G_CLOSE + OPTM_G_SUBMENU,            -- 19 Floppy submenu: END
+                                             OPTM_G_MODEL + OPTM_G_STDSEL,             -- 12 CPC 6128, por defecto
+                                             OPTM_G_MODEL,                             -- 13 CPC 664
+                                             OPTM_G_MODEL,                             -- 14 CPC 464
+                                             OPTM_G_MODEL,                             -- 15 CPC 464 + DDI-1
+                                             OPTM_G_LINE,                              -- 16 Line
+                                             OPTM_G_CLOSE + OPTM_G_SUBMENU,            -- 17 Model submenu: END
 
-                                             OPTM_G_SUBMENU,                           -- 20 ROMs submenu: START
-                                             OPTM_G_TEXT + OPTM_G_HEADLINE,            -- 21 Headline "ROMs"
-                                             OPTM_G_LINE,                              -- 22 Line
-                                             OPTM_G_ROM_OS + OPTM_G_LOAD_ROM,          -- 23 OS
-                                             OPTM_G_ROM_FIRST +  0 + OPTM_G_LOAD_ROM,  -- 24 ROM 0 BASIC
-                                             OPTM_G_ROM_FIRST +  1 + OPTM_G_LOAD_ROM,  -- 25 ROM 1
-                                             OPTM_G_ROM_FIRST +  2 + OPTM_G_LOAD_ROM,  -- 26 ROM 2
-                                             OPTM_G_ROM_FIRST +  3 + OPTM_G_LOAD_ROM,  -- 27 ROM 3
-                                             OPTM_G_ROM_FIRST +  4 + OPTM_G_LOAD_ROM,  -- 28 ROM 4
-                                             OPTM_G_ROM_FIRST +  5 + OPTM_G_LOAD_ROM,  -- 29 ROM 5
-                                             OPTM_G_ROM_FIRST +  6 + OPTM_G_LOAD_ROM,  -- 30 ROM 6
-                                             OPTM_G_ROM_FIRST +  7 + OPTM_G_LOAD_ROM,  -- 31 ROM 7 AMSDOS
-                                             OPTM_G_ROM_FIRST +  8 + OPTM_G_LOAD_ROM,  -- 32 ROM 8
-                                             OPTM_G_ROM_FIRST +  9 + OPTM_G_LOAD_ROM,  -- 33 ROM 9
-                                             OPTM_G_ROM_FIRST + 10 + OPTM_G_LOAD_ROM,  -- 34 ROM 10
-                                             OPTM_G_ROM_FIRST + 11 + OPTM_G_LOAD_ROM,  -- 35 ROM 11
-                                             OPTM_G_ROM_FIRST + 12 + OPTM_G_LOAD_ROM,  -- 36 ROM 12
-                                             OPTM_G_ROM_FIRST + 13 + OPTM_G_LOAD_ROM,  -- 37 ROM 13
-                                             OPTM_G_ROM_FIRST + 14 + OPTM_G_LOAD_ROM,  -- 38 ROM 14
-                                             OPTM_G_ROM_FIRST + 15 + OPTM_G_LOAD_ROM,  -- 39 ROM 15
-                                             OPTM_G_LINE,                              -- 40 Line
-                                             OPTM_G_CLOSE + OPTM_G_SUBMENU,            -- 41 ROMs submenu: END
+                                             OPTM_G_SUBMENU,                           -- 18 Floppy submenu: START
+                                             OPTM_G_TEXT + OPTM_G_HEADLINE,            -- 19 Headline "Internal floppy"
+                                             OPTM_G_LINE,                              -- 20 Line
+                                             OPTM_G_FLOPPY_TGT + OPTM_G_STDSEL,        -- 21 Off, por defecto
+                                             OPTM_G_FLOPPY_TGT,                        -- 22 Drive A:
+                                             OPTM_G_FLOPPY_TGT,                        -- 23 Drive B:
+                                             OPTM_G_LINE,                              -- 24 Line
+                                             OPTM_G_FLOPPY_FMT + OPTM_G_SINGLESEL,     -- 25 FORMAT WHOLE DISK !!
+                                             OPTM_G_FLOPPY_CPY + OPTM_G_SINGLESEL,     -- 26 COPY IMAGE TO DISK !!
+                                             OPTM_G_LINE,                              -- 27 Line
+                                             OPTM_G_CLOSE + OPTM_G_SUBMENU,            -- 28 Floppy submenu: END
 
-                                             OPTM_G_LINE,                              -- 42 Line
-                                             OPTM_G_FLIP_JOYS + OPTM_G_SINGLESEL,      -- 43 Swap joystick ports
-                                             OPTM_G_TAPE_SND + OPTM_G_SINGLESEL + OPTM_G_STDSEL,  -- 44 Tape sound (por defecto si)
-                                             OPTM_G_LINE,                              -- 45 Line
+                                             OPTM_G_SUBMENU,                           -- 29 ROMs submenu: START
+                                             OPTM_G_TEXT + OPTM_G_HEADLINE,            -- 30 Headline "ROMs"
+                                             OPTM_G_LINE,                              -- 31 Line
+                                             OPTM_G_ROM_OS + OPTM_G_LOAD_ROM,          -- 32 OS
+                                             OPTM_G_ROM_FIRST +  0 + OPTM_G_LOAD_ROM,  -- 33 ROM 0 BASIC
+                                             OPTM_G_ROM_FIRST +  1 + OPTM_G_LOAD_ROM,  -- 34 ROM 1
+                                             OPTM_G_ROM_FIRST +  2 + OPTM_G_LOAD_ROM,  -- 35 ROM 2
+                                             OPTM_G_ROM_FIRST +  3 + OPTM_G_LOAD_ROM,  -- 36 ROM 3
+                                             OPTM_G_ROM_FIRST +  4 + OPTM_G_LOAD_ROM,  -- 37 ROM 4
+                                             OPTM_G_ROM_FIRST +  5 + OPTM_G_LOAD_ROM,  -- 38 ROM 5
+                                             OPTM_G_ROM_FIRST +  6 + OPTM_G_LOAD_ROM,  -- 39 ROM 6
+                                             OPTM_G_ROM_FIRST +  7 + OPTM_G_LOAD_ROM,  -- 40 ROM 7 AMSDOS
+                                             OPTM_G_ROM_FIRST +  8 + OPTM_G_LOAD_ROM,  -- 41 ROM 8
+                                             OPTM_G_ROM_FIRST +  9 + OPTM_G_LOAD_ROM,  -- 42 ROM 9
+                                             OPTM_G_ROM_FIRST + 10 + OPTM_G_LOAD_ROM,  -- 43 ROM 10
+                                             OPTM_G_ROM_FIRST + 11 + OPTM_G_LOAD_ROM,  -- 44 ROM 11
+                                             OPTM_G_ROM_FIRST + 12 + OPTM_G_LOAD_ROM,  -- 45 ROM 12
+                                             OPTM_G_ROM_FIRST + 13 + OPTM_G_LOAD_ROM,  -- 46 ROM 13
+                                             OPTM_G_ROM_FIRST + 14 + OPTM_G_LOAD_ROM,  -- 47 ROM 14
+                                             OPTM_G_ROM_FIRST + 15 + OPTM_G_LOAD_ROM,  -- 48 ROM 15
+                                             OPTM_G_LINE,                              -- 49 Line
+                                             OPTM_G_CLOSE + OPTM_G_SUBMENU,            -- 50 ROMs submenu: END
 
-                                             OPTM_G_SUBMENU,                           -- 46 HDMI submenu: START ("HDMI: %s")
-                                             OPTM_G_TEXT + OPTM_G_HEADLINE,            -- 47 Headline "HDMI Settings"
-                                             OPTM_G_LINE,                              -- 48 Line
-                                             OPTM_G_HDMI + OPTM_G_STDSEL,              -- 49 720p 50 Hz 16:9, por defecto
-                                             OPTM_G_HDMI,                              -- 50 576p 50 Hz 4:3
-                                             OPTM_G_HDMI,                              -- 51 576p 50 Hz 5:4
-                                             OPTM_G_LINE,                              -- 52 Line
-                                             OPTM_G_CLOSE + OPTM_G_SUBMENU,            -- 53 HDMI submenu: END
-
+                                             OPTM_G_LINE,                              -- 51 Line
+                                             OPTM_G_FLIP_JOYS + OPTM_G_SINGLESEL,      -- 52 Swap joystick ports
+                                             OPTM_G_TAPE_SND + OPTM_G_SINGLESEL + OPTM_G_STDSEL,  -- 53 Tape sound (por defecto si)
                                              OPTM_G_LINE,                              -- 54 Line
-                                             OPTM_G_CRT     + OPTM_G_SINGLESEL,        -- 55 CRT emulation (on/off)
-                                             OPTM_G_Zoom    + OPTM_G_SINGLESEL,        -- 56 Zoom-in (on/off)
-                                             OPTM_G_Audio   + OPTM_G_SINGLESEL,        -- 57 Audio improvements (on/off)
-                                             OPTM_G_LINE,                              -- 58 Line
 
-                                             OPTM_G_CLOSE,                             -- 59 Close Menu
-                                             OPTM_G_TEXT                               -- 60 "CPC4MEGA65 V1.4"
+                                             OPTM_G_SUBMENU,                           -- 55 HDMI submenu: START ("HDMI: %s")
+                                             OPTM_G_TEXT + OPTM_G_HEADLINE,            -- 56 Headline "HDMI Settings"
+                                             OPTM_G_LINE,                              -- 57 Line
+                                             OPTM_G_HDMI + OPTM_G_STDSEL,              -- 58 720p 50 Hz 16:9, por defecto
+                                             OPTM_G_HDMI,                              -- 59 576p 50 Hz 4:3
+                                             OPTM_G_HDMI,                              -- 60 576p 50 Hz 5:4
+                                             OPTM_G_LINE,                              -- 61 Line
+                                             OPTM_G_CLOSE + OPTM_G_SUBMENU,            -- 62 HDMI submenu: END
+
+                                             OPTM_G_LINE,                              -- 63 Line
+                                             OPTM_G_CRT     + OPTM_G_SINGLESEL,        -- 64 CRT emulation (on/off)
+                                             OPTM_G_Zoom    + OPTM_G_SINGLESEL,        -- 65 Zoom-in (on/off)
+                                             OPTM_G_Audio   + OPTM_G_SINGLESEL,        -- 66 Audio improvements (on/off)
+                                             OPTM_G_LINE,                              -- 67 Line
+
+                                             OPTM_G_CLOSE,                             -- 68 Close Menu
+                                             OPTM_G_TEXT                               -- 69 "CPC4MEGA65 V1.5"
                                            );
 
 --------------------------------------------------------------------------------------------------------------------
