@@ -5,7 +5,7 @@ Version 1.4 (build M7002)
 -------------------------
 
 **Expansion ROMs, cassette tapes and snapshots.** Milestones 6 and 7. Tested
-on MEGA65 hardware: expansion ROMs, snapshots and removing loaded files from
+on MEGA65 hardware: expansion ROMs, tapes, snapshots and removing loaded files from
 the menu. Both boards meet timing (R6 and R3).
 
 ### ROMs (Milestone 6, issue #1)
