@@ -1,12 +1,12 @@
 CPC4MEGA65 Changelog
 ====================
 
-Version 1.4 (build M7002) - not released yet
---------------------------------------------
+Version 1.4 (build M7002)
+-------------------------
 
-**Expansion ROMs, cassette tapes and snapshots.** Milestones 6 and 7. This
-entry is written before the first synthesis and hardware test; it describes
-what the code does, not what has been verified on a MEGA65.
+**Expansion ROMs, cassette tapes and snapshots.** Milestones 6 and 7. Tested
+on MEGA65 hardware: expansion ROMs, snapshots and removing loaded files from
+the menu. Both boards meet timing (R6 and R3).
 
 ### ROMs (Milestone 6, issue #1)
 

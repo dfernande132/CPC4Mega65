@@ -37,6 +37,10 @@ SD card, then in the core's Options menu (the **Help** key) choose
 
 **Where to find `.DSK` files:** https://archive.org/download/AmstradCPCGameCollectionByGhostware
 
+The core also plays **`.CDT`** tapes (menu `Tape:`, then type `|TAPE` and
+`RUN"`) and starts **`.SNA`** snapshots instantly (menu `Snapshot:`). See
+`MANUAL-roms-tape-snapshots.md`.
+
 ---
 
 ## 3. The four commands you actually need
