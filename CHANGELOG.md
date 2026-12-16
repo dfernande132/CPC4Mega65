@@ -1,8 +1,12 @@
 CPC4MEGA65 Changelog
 ====================
 
-Version 1.6 (build M10001) - not released yet
+Version 1.6 (build M10002) - not released yet
 ---------------------------------------------
+
+M10002: loading a Dandanator ROM no longer hangs the CPC at boot. The copy of
+a slot from HyperRAM into the cache was cancelled on every cycle, because the
+cancel condition only looked at CPC+ cartridges.
 
 **Dandanator ROMs.** A new menu line, "Dandanator", loads the ROM of a CPC
 Dandanator Mini (`.ROM` or `.BIN`, up to 512 KB: 32 slots of 16 KB), like the

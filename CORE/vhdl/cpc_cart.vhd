@@ -724,7 +724,10 @@ begin
                f_state    <= F_IDLE;
          end case;
 
-         if qnice_rst_i = '1' or plus_r = '0' then
+         -- v1.6 (M10002): tambien con el Dandanator (dan_r = '1', plus_r = '0'). Con la condicion
+         -- antigua, solo del CPC+, el relleno no salia nunca de F_IDLE y el Z80 se quedaba en WAIT
+         -- para siempre en &0000 (M10001 colgado al cargar una ROM del Dandanator).
+         if qnice_rst_i = '1' or (plus_r = '0' and dan_r = '0') then
             f_state <= F_IDLE;
             f_read  <= '0';
          end if;

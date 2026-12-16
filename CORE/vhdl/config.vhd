@@ -103,7 +103,8 @@ constant SCR_WELCOME : string :=
    -- M9204 = el AY arranca con R7 = 0 (los cartuchos veian todas las teclas pulsadas).
    -- M9202 = DCSR bit 7 = el ultimo reconocimiento fue raster; PRI al empezar el HSYNC.
    -- v1.6: M10001 = ROMs del Dandanator (CPC Dandanator Mini, 512 KB).
-   "Status: v1.6 (M10001)\n\n" &
+   -- M10002 = el relleno de la cache del Dandanator ya no se cancela (cpc_cart.vhd).
+   "Status: v1.6 (M10002)\n\n" &
 
    "Based on MiSTer-devel/Amstrad_MiSTer\n" &
    "Powered by MiSTer2MEGA65,\n" &
