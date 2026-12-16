@@ -16,7 +16,7 @@ fail=0
 ghdl -a --std=08 --workdir=$W -frelaxed --work=xpm sim/xpm_sim.vhd || fail=1
 $G sim/xpm_sim.vhd || fail=1
 V14="../M2M/vhdl/tdp_ram.vhd ../M2M/vhdl/2port2clk_ram.vhd sim/tb_qbus_pkg.vhd"
-for tb in ${TBS:-tb_fdc_phys tb_fdd_util tb_cpc_roms tb_cpc_plus tb_cpc_plus2 tb_cpc_cart tb_cpc_cart_chain tb_cpc_sna tb_cpc_tape}; do
+for tb in ${TBS:-tb_fdc_phys tb_fdd_util tb_cpc_roms tb_cpc_plus tb_cpc_plus2 tb_cpc_cart tb_cpc_cart_dan tb_cpc_cart_chain tb_cpc_sna tb_cpc_tape}; do
    srcs=""
    case $tb in
       tb_cpc_roms) srcs="$V14 ../M2M/vhdl/memory/avm_fifo.vhd ../M2M/vhdl/qnice2hyperram.vhd vhdl/cpc_roms.vhd vhdl/cpc_cart.vhd sim/tb_cpc_roms.vhd";;
@@ -24,6 +24,7 @@ for tb in ${TBS:-tb_fdc_phys tb_fdd_util tb_cpc_roms tb_cpc_plus tb_cpc_plus2 tb
       tb_cpc_plus) srcs="sim/asic_unlock_sim.vhd vhdl/cpc_plus_spr.vhd vhdl/cpc_plus_dma.vhd vhdl/cpc_plus.vhd sim/tb_cpc_plus.vhd";;
       tb_cpc_plus2) srcs="sim/asic_unlock_sim.vhd vhdl/cpc_plus_spr.vhd vhdl/cpc_plus_dma.vhd vhdl/cpc_plus.vhd sim/tb_cpc_plus2.vhd";;
       tb_cpc_cart) srcs="$V14 ../M2M/vhdl/memory/avm_fifo.vhd ../M2M/vhdl/qnice2hyperram.vhd sim/asic_unlock_sim.vhd vhdl/cpc_plus_spr.vhd vhdl/cpc_plus_dma.vhd vhdl/cpc_plus.vhd vhdl/cpc_cart.vhd sim/tb_cpc_cart.vhd";;
+      tb_cpc_cart_dan) srcs="$V14 ../M2M/vhdl/memory/avm_fifo.vhd ../M2M/vhdl/qnice2hyperram.vhd vhdl/cpc_cart.vhd sim/tb_cpc_cart_dan.vhd";;
       tb_cpc_cart_chain) srcs="$V14 ../M2M/vhdl/memory/avm_fifo.vhd ../M2M/vhdl/memory/avm_arbit.vhd ../M2M/vhdl/memory/avm_arbit_general.vhd ../M2M/vhdl/qnice2hyperram.vhd sim/asic_unlock_sim.vhd vhdl/cpc_plus_spr.vhd vhdl/cpc_plus_dma.vhd vhdl/cpc_plus.vhd vhdl/cpc_cart.vhd sim/tb_cpc_cart_chain.vhd";;
       tb_cpc_tape) srcs="$V14 ../M2M/vhdl/memory/avm_fifo.vhd ../M2M/vhdl/memory/avm_arbit.vhd ../M2M/vhdl/qnice2hyperram.vhd Amstrad_MiSTer/rtl/tzxplayer.vhd vhdl/cpc_tape.vhd sim/tb_cpc_tape.vhd";;
       tb_fdc_phys) srcs="vhdl/floppy_phys.vhd vhdl/fdd_mfm_rx.vhd vhdl/fdd_mfm_tx.vhd vhdl/fdc_phys.vhd vhdl/fdd_util.vhd vhdl/cpc_fdd.vhd sim/drive_model.vhd sim/tb_fdc_phys.vhd";;
