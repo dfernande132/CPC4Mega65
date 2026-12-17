@@ -104,7 +104,8 @@ constant SCR_WELCOME : string :=
    -- M9202 = DCSR bit 7 = el ultimo reconocimiento fue raster; PRI al empezar el HSYNC.
    -- v1.6: M10001 = ROMs del Dandanator (CPC Dandanator Mini, 512 KB).
    -- M10002 = el relleno de la cache del Dandanator ya no se cancela (cpc_cart.vhd).
-   "Status: v1.6 (M10002)\n\n" &
+   -- M10003 = Sonic: PAUSE de N lineas, opcodes DMA combinables, scroll vertical que avanza la fila.
+   "Status: v1.6 (M10003)\n\n" &
 
    "Based on MiSTer-devel/Amstrad_MiSTer\n" &
    "Powered by MiSTer2MEGA65,\n" &

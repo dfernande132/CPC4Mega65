@@ -95,7 +95,14 @@ begin
 
             when D_CH =>                                   -- este canal, en esta linea
                if en(ch) = '1' then
-                  if pause_cnt(ch) /= 0 then
+                  if pause_cnt(ch) = 1 and presc_cnt(ch) = 0 then
+                     -- La pausa acaba en esta linea: la siguiente instruccion se lee ya en ella, asi
+                     -- PAUSE N dura N x (preescalado + 1) lineas contando la suya (como el ASIC; antes
+                     -- duraba una linea mas y las listas de Sonic se desfasaban 23 lineas por cuadro)
+                     pause_cnt(ch) <= (others => '0');
+                     req <= '1';
+                     st  <= D_FETCH;
+                  elsif pause_cnt(ch) /= 0 then
                      if presc_cnt(ch) = 0 then
                         presc_cnt(ch) <= presc(ch);
                         pause_cnt(ch) <= pause_cnt(ch) - 1;
@@ -122,19 +129,20 @@ begin
                end if;
 
             when D_EXEC =>
-               case word(15 downto 12) is
-                  when "0000" =>                           -- LOAD
-                     psg_we_o   <= '1';
-                     psg_reg_o  <= word(11 downto 8);
-                     psg_data_o <= word(7 downto 0);
-                  when "0001" =>                           -- PAUSE
+               -- Bit 15 no se usa; los bits 14:12 son operaciones independientes que se pueden
+               -- combinar en una misma palabra (LOAD solo si los tres son 0), como en el ASIC.
+               if word(14 downto 12) = "000" then          -- LOAD
+                  psg_we_o   <= '1';
+                  psg_reg_o  <= word(11 downto 8);
+                  psg_data_o <= word(7 downto 0);
+               else
+                  if word(12) = '1' then                   -- PAUSE
                      pause_cnt(ch) <= unsigned(word(11 downto 0));
                      presc_cnt(ch) <= presc(ch);
-                  when "0010" =>                           -- REPEAT
-                     loop_cnt(ch) <= unsigned(word(11 downto 0));
-                     loop_adr(ch) <= sar(ch);              -- ya apunta a la siguiente
-                  when "0100" =>
-                     if word(0) = '1' and loop_cnt(ch) /= 0 then   -- LOOP
+                  end if;
+                  if word(14) = '1' then
+                     -- LOOP (STOP lo anula)
+                     if word(0) = '1' and word(5) = '0' and loop_cnt(ch) /= 0 then
                         loop_cnt(ch) <= loop_cnt(ch) - 1;
                         sar(ch)      <= loop_adr(ch);
                      end if;
@@ -144,9 +152,12 @@ begin
                      if word(5) = '1' then                 -- STOP
                         en(ch) <= '0';
                      end if;
-                  when others =>
-                     null;
-               end case;
+                  end if;
+                  if word(13) = '1' then                   -- REPEAT (despues: gana sobre LOOP)
+                     loop_cnt(ch) <= unsigned(word(11 downto 0));
+                     loop_adr(ch) <= sar(ch);              -- ya apunta a la siguiente
+                  end if;
+               end if;
                if ch = 2 then st <= D_IDLE; else ch <= ch + 1; st <= D_CH; end if;
          end case;
 
