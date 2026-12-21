@@ -1,17 +1,19 @@
 Amstrad CPC for MEGA65 (CPC4MEGA65)
 ===================================
 
-A port of the **Amstrad CPC 6128** to the **MEGA65**, built on top of the
+A port of the **Amstrad CPC 6128, 664, 464 and 6128+** to the **MEGA65**, built on top of the
 [MiSTer2MEGA65](https://github.com/sy2002/MiSTer2MEGA65) (M2M) framework and
 based on the
 [MiSTer-devel/Amstrad_MiSTer](https://github.com/MiSTer-devel/Amstrad_MiSTer)
 core (`T80pa` Z80 CPU, `ga40010` gate array, `UM6845R` CRTC, `YM2149` PSG,
 `i8255` PPI, `u765` uPD765 floppy controller).
 
-**Current status: version 1.2, for MEGA65 R3 and R6.**
+**Current status: version 1.6, for MEGA65 R3 and R6.**
 
 The CPC 6128 boots end-to-end on real MEGA65 hardware with working keyboard,
-video, sound, joystick, and two `.DSK` disk drives. What makes this port
+video, sound, joystick, two `.DSK` disk drives, `.CDT` tapes, `.SNA` snapshots
+and expansion ROMs. Version 1.5 adds the 464 and 664, and the CPC 6128+ with
+its `.CPR` cartridges. Version 1.6 adds Dandanator ROMs. What makes this port
 unusual is that **the MEGA65's internal 3.5" floppy drive works as a real CPC
 drive**. Since version 1.2 it is a drive in the literal sense: the CPC's disk
 controller asks it for each sector as it needs it, and every write is on the
@@ -42,6 +44,60 @@ free`. No `.DSK` file is involved. (The `Syntax error` lines above it are the
 sort of thing `GETTING-STARTED.md` exists to tell you.) On the right, CP/M Plus
 booting off a real disk - `61K TPA, 2 disc drives`.
 
+Installation
+------------
+
+You need the core, three Amstrad ROM files and the settings file, all on the
+MEGA65's SD card.
+
+### 1. Flash the core
+
+Download the [latest release](https://github.com/dfernande132/CPC4Mega65/releases/latest)
+and take the `.cor` for your board: `CPC4MEGA65-CoreCPC-v1.6_r6.cor` for a
+MEGA65 R6 or `..._r3.cor` for an R3/R3A. Copy it to the SD card and flash it
+into a free core slot with the MEGA65's core menu (switch the MEGA65 on while
+holding **No Scroll**; the MEGA65 User's Guide describes the flashing steps).
+The same menu then starts the core from its slot.
+
+### 2. The `/cpc4mega65/` folder
+
+Create a folder called `cpc4mega65` in the root of the SD card. The core reads
+everything it needs from there:
+
+| File | Needed? | What it is |
+|---|---|---|
+| `os6128.rom` | **yes** | CPC 6128 firmware (16 KB) |
+| `basic6128.rom` | **yes** | Locomotive BASIC 1.1 (16 KB) |
+| `amsdos.rom` | **yes** | AMSDOS, the disk system (16 KB) |
+| `m2mcfg` | recommended | settings file, from the same release as the core |
+| `os464.rom`, `basic464.rom` | optional | CPC 464 firmware and BASIC 1.0, for the `CPC 464` models |
+| `os664.rom`, `basic664.rom` | optional | CPC 664 firmware and BASIC, for the `CPC 664` model |
+| `system_plus.cpr` | optional | the 6128+ system cartridge (128 KB), for the `CPC 6128 Plus` model |
+| `rom01.rom` ... `rom15.rom` | optional | expansion ROMs loaded at power-on, one per bank (not `rom07`, that bank is AMSDOS) |
+
+- **The ROMs are not included**: they are Amstrad firmware. They are all on
+  the [CPCWiki ROM list](https://www.cpcwiki.eu/index.php/ROM_List), and the
+  system cartridge is on CPCWiki's Plus System Cartridge page. Any language
+  works (English, Spanish, French...). Rename the files to exactly the names
+  above, in lower case; each `.rom` must be exactly 16 KB. (ROMs loaded from
+  the menu may also carry a 128-byte AMSDOS header.)
+- If one of the three mandatory ROMs is missing, the core does not boot and
+  names the file it could not find. A missing 464 or 664 file is replaced by
+  the 6128 one; without `system_plus.cpr` the `CPC 6128 Plus` model is a
+  plain 6128.
+- **`m2mcfg`** stores the menu settings. Without it the core works but forgets
+  them at every power-off. Always use the one from the same release: its size
+  changes with the menu, and a file of the wrong size is ignored (1.5 does not
+  use the file of 1.4; 1.6 uses the same file as 1.5).
+
+### 3. Your software
+
+`.DSK` disks, `.CDT` tapes, `.SNA` snapshots, `.CPR` cartridges, Dandanator
+ROMs and other `.ROM` files can be anywhere on the SD card. Open the menu
+with the **Help** key and choose `Drive A:`, `Tape:`, `Snapshot:`,
+`Cartridge:`, `Dandanator:` or the `ROMs` submenu. The [getting started guide](doc/GETTING-STARTED.md) explains the
+first commands.
+
 Documentation
 -------------
 
@@ -60,13 +116,15 @@ the release as well so you can keep them next to the core on the SD card:
   floppy drive: which disks it will accept (720K DD), how to switch it on, what
   the two menu actions do, and what the drive LED is telling you.
 - **[`doc/MANUAL-roms-tape-snapshots.md`](doc/MANUAL-roms-tape-snapshots.md)** -
-  expansion ROMs, `.CDT` tapes and `.SNA` snapshots (version 1.4).
+  expansion ROMs, `.CDT` tapes and `.SNA` snapshots (version 1.4), the 464
+  and 664 models and CPC+ cartridges (version 1.5), and Dandanator ROMs
+  (version 1.6).
 
 Feature overview
 ----------------
 
-- **Machine**: Amstrad CPC 6128 (128 KB RAM), 664 or 464 (64 KB) from the
-  `Model` submenu (1.5), PAL video, Locomotive-compatible
+- **Machine**: Amstrad CPC 6128 (128 KB RAM), 664 or 464 (64 KB) or 6128+
+  from the `Model` submenu (1.5), PAL video, Locomotive-compatible
   keyboard mapping on the MEGA65 keyboard, and joystick support with swappable
   ports.
 - **ROMs (not included)**: the core loads three mandatory 16 KB files from
@@ -76,10 +134,21 @@ Feature overview
   could not find rather than failing silently.
 - **Expansion ROMs** (1.4): the OS and all 16 upper ROM banks can be loaded
   from the menu, and `rom01.rom` ... `rom15.rom` in `/cpc4mega65/` are loaded
-  at power-on if present.
+  at power-on if present. Space on a menu line removes what was loaded; `OS`,
+  BASIC and AMSDOS then go back to the 6128 ROMs.
 - **Tapes and snapshots** (1.4): `.CDT` tapes play at real speed through the
   CPC's own loader (`|TAPE`, `RUN"`), and `.SNA` snapshots start instantly.
   See [`doc/MANUAL-roms-tape-snapshots.md`](doc/MANUAL-roms-tape-snapshots.md).
+- **CPC+ cartridges** (1.5): the `Cartridge` line loads a `.CPR` of up to
+  768 KB and turns the machine into a 6128+, with the Plus ASIC's 4096-colour
+  palette, hardware sprites, split screen, fine scrolling, programmable
+  interrupts and DMA sound. With the system cartridge on the SD card as
+  `/cpc4mega65/system_plus.cpr`, the `CPC 6128 Plus` model boots to the
+  6128+ menu (BASIC 1.1 or Burnin' Rubber).
+- **Dandanator ROMs** (1.6): the `Dandanator` line loads the ROM of a CPC
+  Dandanator Mini (`.ROM` or `.BIN`, up to 512 KB), such as Los Amores de
+  Brunilda or The Sword of Ianna. The CPC resets and starts the Dandanator
+  menu.
 - **Disk drives**: two virtual drives, `Drive A:` and `Drive B:`, each able to
   mount a `.DSK` or `.EDSK` image from the SD card, exactly like any other
   MiSTer2MEGA65 core.
@@ -192,10 +261,12 @@ a flux-level copier and is on the roadmap.
   place. It is a low-pass, so it does not damage the sound - but it does not
   model the 6128's output stage either. Doing it properly means deriving the
   coefficients from the real hardware, which is on the roadmap.
-- The 464 and 664 (1.5) need their own ROM files on the SD card
-  (`os464.rom`, `basic464.rom`, `os664.rom`, `basic664.rom`); without them
-  they start with the 6128 ROMs. The CPC+ and GX4000 are on the roadmap.
-- No tape support yet; see `ROADMAP.md`.
+- **The 464 and 664 need their own ROM files** on the SD card (`os464.rom`,
+  `basic464.rom`, `os664.rom`, `basic664.rom`); without them they start with
+  the 6128 ROMs, and snapshots taken on a 464 or 664 mostly reset the CPC.
+- **The GX4000 and the 464+ are not separate models.** Their cartridges run
+  on the 6128+. The CPC+ analogue joystick inputs read as "nothing
+  connected".
 - **Comments in the source refer to `DECISIONES.md`, which is not here.** It is
   a day-by-day development log kept outside this repository and deliberately
   not published. Where a decision matters to someone reading the code, the
