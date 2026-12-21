@@ -138,6 +138,11 @@ add_files -norecurse -fileset sources_1 [list \
     "$core_dir/vhdl/floppy_phys.vhd" \
 ]
 
+# CPC4MEGA65 (v1.7, R4): constantes del CSR de carga de M2M, comunes a cpc_roms, cpc_cart,
+# cpc_tape y cpc_sna (que ya estan en el .xpr)
+add_files -norecurse -fileset sources_1 [list "$core_dir/vhdl/cpc_csr_pkg.vhd"]
+set_property file_type {VHDL 2008} [get_files "$core_dir/vhdl/cpc_csr_pkg.vhd"]
+
 # CPC4MEGA65 (v1.2, M5100): la disquetera fisica por sectores (modelo z486). Se escribieron y
 # simularon como VHDL-2008 (GHDL --std=08, xsim --2008), y asi se compilan.
 set fdd_files [list \

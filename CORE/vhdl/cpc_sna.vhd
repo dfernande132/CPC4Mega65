@@ -39,6 +39,8 @@ use ieee.numeric_std.all;
 library xpm;
 use xpm.vcomponents.all;
 
+use work.cpc_csr_pkg.all;   -- v1.7 (R4)
+
 entity cpc_sna is
    port (
       -- QNICE (flanco de bajada)
@@ -81,23 +83,7 @@ end entity cpc_sna;
 
 architecture synthesis of cpc_sna is
 
-   -- Protocolo CSR de M2M (M2M/rom/sysdef.asm, CRTROM_CSR_*)
-   constant C_CSR_WINDOW     : std_logic_vector(15 downto 0) := x"FFFF";
-   constant C_CSR_STATUS     : std_logic_vector(11 downto 0) := x"000";
-   constant C_CSR_FS_LO      : std_logic_vector(11 downto 0) := x"001";
-   constant C_CSR_FS_HI      : std_logic_vector(11 downto 0) := x"002";
-   constant C_CSR_PARSEST    : std_logic_vector(11 downto 0) := x"010";
-   constant C_CSR_PARSEE1    : std_logic_vector(11 downto 0) := x"011";
-
-   constant C_REQ_IDLE       : std_logic_vector(3 downto 0) := "0000";
-   constant C_REQ_LDNG       : std_logic_vector(3 downto 0) := "0001";
-   constant C_REQ_ERR        : std_logic_vector(3 downto 0) := "0010";
-   constant C_REQ_OK         : std_logic_vector(3 downto 0) := "0011";
-
-   constant C_RESP_IDLE      : std_logic_vector(3 downto 0) := "0000";
-   constant C_RESP_PARSING   : std_logic_vector(3 downto 0) := "0001";
-   constant C_RESP_READY     : std_logic_vector(3 downto 0) := "0010";
-   constant C_RESP_ERROR     : std_logic_vector(3 downto 0) := "0011";
+   -- Protocolo CSR de M2M: constantes y str2data en cpc_csr_pkg.vhd (v1.7, R4)
 
    constant C_ERR_NOT_SNA    : string := "Not a CPC snapshot";
    constant C_SIGNATURE      : string := "MV - SNA";
@@ -183,15 +169,6 @@ architecture synthesis of cpc_sna is
    signal ram_addr           : unsigned(16 downto 0) := (others => '0');
    signal ram_data           : std_logic_vector(7 downto 0) := (others => '0');
    signal ram_we             : std_logic := '0';
-
-   pure function str2data(str : string; index : integer) return std_logic_vector is
-   begin
-      if index + 1 <= str'length then
-         return std_logic_vector(to_unsigned(character'pos(str(index + 1)), 16));
-      else
-         return x"0000";
-      end if;
-   end function str2data;
 
    pure function chr(c : character) return std_logic_vector is
    begin
@@ -281,8 +258,8 @@ begin
                end if;
             when C_CSR_PARSEE1 => qnice_data_o <= x"000" & "000" & q_err;
             when others =>
-               if idx >= 16#100# and idx < 16#100# + 32 then
-                  qnice_data_o <= str2data(C_ERR_NOT_SNA, idx - 16#100#);
+               if is_errstr(idx) then
+                  qnice_data_o <= str2data(C_ERR_NOT_SNA, idx - C_CSR_ERRSTR);
                end if;
          end case;
       end if;

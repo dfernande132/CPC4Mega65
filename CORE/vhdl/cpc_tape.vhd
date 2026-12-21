@@ -32,6 +32,8 @@ use ieee.numeric_std.all;
 library xpm;
 use xpm.vcomponents.all;
 
+use work.cpc_csr_pkg.all;   -- v1.7 (R4)
+
 entity cpc_tape is
    generic (
       G_BASE_ADDRESS : std_logic_vector(21 downto 0)          -- direccion de PALABRA en la HyperRAM
@@ -72,21 +74,7 @@ end entity cpc_tape;
 
 architecture synthesis of cpc_tape is
 
-   -- Protocolo CSR de M2M (M2M/rom/sysdef.asm, CRTROM_CSR_*)
-   constant C_CSR_WINDOW     : std_logic_vector(15 downto 0) := x"FFFF";
-   constant C_CSR_STATUS     : std_logic_vector(11 downto 0) := x"000";
-   constant C_CSR_FS_LO      : std_logic_vector(11 downto 0) := x"001";
-   constant C_CSR_FS_HI      : std_logic_vector(11 downto 0) := x"002";
-   constant C_CSR_PARSEST    : std_logic_vector(11 downto 0) := x"010";
-   constant C_CSR_PARSEE1    : std_logic_vector(11 downto 0) := x"011";
-
-   constant C_REQ_IDLE       : std_logic_vector(3 downto 0) := "0000";
-   constant C_REQ_LDNG       : std_logic_vector(3 downto 0) := "0001";
-   constant C_REQ_OK         : std_logic_vector(3 downto 0) := "0011";
-
-   constant C_RESP_IDLE      : std_logic_vector(3 downto 0) := "0000";
-   constant C_RESP_READY     : std_logic_vector(3 downto 0) := "0010";
-   constant C_RESP_ERROR     : std_logic_vector(3 downto 0) := "0011";
+   -- Protocolo CSR de M2M: constantes y str2data en cpc_csr_pkg.vhd (v1.7, R4)
 
    constant C_MAX_SIZE       : natural := 3 * 1024 * 1024;     -- 3 MB (v1.5: el ultimo MB es del cartucho)
    constant C_SIGNATURE      : string  := "ZXTape!";
@@ -180,15 +168,6 @@ architecture synthesis of cpc_tape is
    signal m_got              : std_logic := '0';   -- respuesta recibida
    signal m_stale            : std_logic := '0';   -- '1' = hubo rebobinado con una lectura en vuelo
 
-   pure function str2data(str : string; index : integer) return std_logic_vector is
-   begin
-      if index + 1 <= str'length then
-         return std_logic_vector(to_unsigned(character'pos(str(index + 1)), 16));
-      else
-         return x"0000";
-      end if;
-   end function str2data;
-
 begin
 
    ----------------------------------------------------------------------------------------------
@@ -272,11 +251,11 @@ begin
                when C_CSR_PARSEE1 =>
                   qnice_data_o <= x"000" & "00" & q_too_big & q_sig_bad;
                when others =>
-                  if idx >= 16#100# and idx < 16#100# + 32 then
+                  if is_errstr(idx) then
                      if q_sig_bad = '1' then
-                        qnice_data_o <= str2data(C_ERR_NOT_TAPE, idx - 16#100#);
+                        qnice_data_o <= str2data(C_ERR_NOT_TAPE, idx - C_CSR_ERRSTR);
                      else
-                        qnice_data_o <= str2data(C_ERR_TOO_BIG, idx - 16#100#);
+                        qnice_data_o <= str2data(C_ERR_TOO_BIG, idx - C_CSR_ERRSTR);
                      end if;
                   end if;
             end case;

@@ -92,6 +92,8 @@ use ieee.numeric_std.all;
 library xpm;
 use xpm.vcomponents.all;
 
+use work.cpc_csr_pkg.all;   -- v1.7 (R4)
+
 entity cpc_roms is
    port (
       -- QNICE
@@ -136,22 +138,7 @@ architecture synthesis of cpc_roms is
    constant C_SLOT_M_FIRST   : natural := 17;   -- v1.5: 17 OS464, 18 BASIC464, 19 OS664, 20 BASIC664
    constant C_ALL_SLOTS      : natural := 21;
 
-   -- Protocolo CSR de M2M (M2M/rom/sysdef.asm, CRTROM_CSR_*; mismos valores que qnice_csr.vhd)
-   constant C_CSR_WINDOW     : std_logic_vector(15 downto 0) := x"FFFF";
-   constant C_CSR_STATUS     : std_logic_vector(11 downto 0) := x"000";
-   constant C_CSR_FS_LO      : std_logic_vector(11 downto 0) := x"001";
-   constant C_CSR_FS_HI      : std_logic_vector(11 downto 0) := x"002";
-   constant C_CSR_PARSEST    : std_logic_vector(11 downto 0) := x"010";
-   constant C_CSR_PARSEE1    : std_logic_vector(11 downto 0) := x"011";
-
-   constant C_REQ_IDLE       : std_logic_vector(3 downto 0) := "0000";
-   constant C_REQ_LDNG       : std_logic_vector(3 downto 0) := "0001";
-   constant C_REQ_ERR        : std_logic_vector(3 downto 0) := "0010";
-   constant C_REQ_OK         : std_logic_vector(3 downto 0) := "0011";
-
-   constant C_RESP_IDLE      : std_logic_vector(3 downto 0) := "0000";
-   constant C_RESP_READY     : std_logic_vector(3 downto 0) := "0010";
-   constant C_RESP_ERROR     : std_logic_vector(3 downto 0) := "0011";
+   -- Protocolo CSR de M2M: constantes y str2data en cpc_csr_pkg.vhd (v1.7, R4)
 
    constant C_ROM_SIZE       : natural := 16384;
    constant C_HDR_SIZE       : natural := 128;
@@ -226,15 +213,6 @@ architecture synthesis of cpc_roms is
    signal upper_b_wen        : std_logic;
    signal main_plus          : std_logic;
    signal cache_rd_d         : std_logic := '0';
-
-   pure function str2data(str : string; index : integer) return std_logic_vector is
-   begin
-      if index + 1 <= str'length then
-         return std_logic_vector(to_unsigned(character'pos(str(index + 1)), 16));
-      else
-         return x"0000";
-      end if;
-   end function str2data;
 
 begin
 
@@ -414,11 +392,11 @@ begin
                   end if;
                when C_CSR_PARSEE1 => qnice_data_o <= x"000" & "000" & (too_big(slot) or refused(slot));
                when others =>
-                  if idx >= 16#100# and idx < 16#100# + 32 then
+                  if is_errstr(idx) then
                      if refused(slot) = '1' then
-                        qnice_data_o <= str2data(C_ERR_CACHE, idx - 16#100#);
+                        qnice_data_o <= str2data(C_ERR_CACHE, idx - C_CSR_ERRSTR);
                      else
-                        qnice_data_o <= str2data(C_ERR_TOO_BIG, idx - 16#100#);
+                        qnice_data_o <= str2data(C_ERR_TOO_BIG, idx - C_CSR_ERRSTR);
                      end if;
                   end if;
             end case;

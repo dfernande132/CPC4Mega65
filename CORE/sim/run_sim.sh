@@ -16,6 +16,8 @@ fail=0
 # v1.4: modelos de las primitivas XPM para cpc_roms/cpc_sna/cpc_tape (ver xpm_sim.vhd)
 ghdl -a --std=08 --workdir=$W -frelaxed --work=xpm sim/xpm_sim.vhd || fail=1
 $G sim/xpm_sim.vhd || fail=1
+# v1.7 (R4): el paquete del CSR lo usan cpc_roms, cpc_cart, cpc_tape y cpc_sna
+$G vhdl/cpc_csr_pkg.vhd || fail=1
 V14="../M2M/vhdl/tdp_ram.vhd ../M2M/vhdl/2port2clk_ram.vhd sim/tb_qbus_pkg.vhd"
 for tb in ${TBS:-tb_fdc_phys tb_fdd_util tb_cpc_roms tb_cpc_plus tb_cpc_plus2 tb_cpc_cart tb_cpc_cart_dan tb_cpc_cart_chain tb_cpc_dan tb_cpc_sna tb_cpc_tape}; do
    srcs=""
