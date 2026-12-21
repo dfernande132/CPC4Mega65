@@ -91,6 +91,24 @@ architecture synthesis of cpc_plus_spr is
    signal r_col    : std_logic_vector(3 downto 0) := (others => '0');
    signal r_x      : signed(17 downto 0) := (others => '0');
 
+   -- v1.7 (auditoria A2-03): en el ASIC solo cuentan X[9:0] e Y[8:0]. X de 768 a 1023 es -256..-1
+   -- (los dos bits altos a 1) e Y es de 9 bits con signo, como en el fork de renaudguerin
+   -- (asic_sprites.v, c_xneg). Antes se usaban los 16 bits: Y = &01F0 salia en 496 y no en -16.
+   -- Los registros guardan los 16 bits tal cual (la lectura no cambia).
+   function eff_x(v : signed(15 downto 0)) return signed is
+   begin
+      if v(9 downto 8) = "11" then
+         return resize(signed(v(9 downto 0)), 18);            -- 768..1023 -> -256..-1
+      else
+         return signed(resize(unsigned(v(9 downto 0)), 18));  -- 0..767
+      end if;
+   end function eff_x;
+
+   function eff_y(v : signed(15 downto 0)) return signed is
+   begin
+      return resize(signed(v(8 downto 0)), 18);               -- -256..255
+   end function eff_y;
+
    function mag_shift(m : std_logic_vector(1 downto 0)) return unsigned is
    begin
       case m is
@@ -243,7 +261,7 @@ begin
             when RS_SPR =>
                -- Esta linea de este sprite: fila = (y - Y) / zoomY, si cae dentro
                v_my  := mag_shift(spr_mag(to_integer(r_s))(1 downto 0));
-               v_row := resize(r_y, 18) - resize(spr_y(to_integer(r_s)), 18);
+               v_row := resize(r_y, 18) - eff_y(spr_y(to_integer(r_s)));
                if spr_mag(to_integer(r_s))(1 downto 0) /= "00" and spr_mag(to_integer(r_s))(3 downto 2) /= "00" and
                   v_row >= 0 and v_row < shift_left(to_signed(16, 18), to_integer(v_my)) then
                   r_row <= resize(unsigned(shift_right(v_row, to_integer(v_my))), 4);
@@ -265,7 +283,7 @@ begin
 
             when RS_PIX =>                                  -- r_col ya es el pixel
                r_k <= (others => '0');
-               r_x <= resize(spr_x(to_integer(r_s)), 18) +
+               r_x <= eff_x(spr_x(to_integer(r_s))) +
                       signed(resize(shift_left(resize(r_px, 18), to_integer(r_mx)), 18));
                if r_col /= "0000" then
                   rs <= RS_WR;

@@ -441,7 +441,10 @@ begin
    -- Decodificacion de memoria (combinacional, igual que el Gate Array)
    ----------------------------------------------------------------------------------------------
 
-   aspage_on <= plus_i and unlocked when rmr2(4 downto 3) = "11" else '0';
+   -- v1.7 (auditoria A2-05): la pagina del ASIC depende solo de RMR2, como en el fork de renaudguerin
+   -- (plus_mmu.v: asic_page_on cambia solo al escribir RMR2). RMR2 solo se escribe con el ASIC
+   -- desbloqueado, pero volver a bloquearlo ya no cierra la pagina.
+   aspage_on <= plus_i when rmr2(4 downto 3) = "11" else '0';
    asic_sel  <= aspage_on and (mem_rd_i or mem_wr_i) when cpu_addr_i(15 downto 14) = "01" else '0';
    asic_sel_o <= asic_sel;
 

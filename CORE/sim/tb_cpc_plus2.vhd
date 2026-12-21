@@ -156,6 +156,10 @@ begin
       -- Sprite 1: fila 0 color 7 solo en las columnas 0 y 15; en (16, 5), x2 en X, x1 en Y
       poke(16#4100#, 7); poke(16#4100# + 15, 7);
       poke(16#6008#, 16); poke(16#6009#, 0); poke(16#600A#, 5); poke(16#600B#, 0); poke(16#600C#, 2#1001#);
+      -- v1.7 (A2-03): sprite 2 con coordenadas negativas: X = &03FC (-4), Y = &01FB (-5). Su fila 10
+      -- cae en la linea 5 y su columna 15 en x = 11 (color 7)
+      poke(16#4200# + 10 * 16 + 15, 7);
+      poke(16#6010#, 16#FC#); poke(16#6011#, 16#03#); poke(16#6012#, 16#FB#); poke(16#6013#, 16#01#); poke(16#6014#, 2#0101#);
 
       beam_on <= true;
       -- Linea 5: sprite 0 fila 2 (20..35) y sprite 1 fila 0 (16,17 y 46,47); el 0 va delante
@@ -171,6 +175,8 @@ begin
       col(46, x"7E7", "sprite 1 col 15 x2");
       col(47, x"7E7", "sprite 1 col 15 x2");
       col(48, x"001", "fin sprite 1");
+      col(11, x"7E7", "sprite 2 con X e Y negativos (A2-03)");
+      col(12, x"001", "tras sprite 2");
       report "OK: sprites, prioridad y zoom";
 
       -- Linea 7: el sprite 0 no tiene la fila 4 pintada -> pantalla
@@ -224,6 +230,13 @@ begin
       assert intr = '0' report "el reconocimiento no borra la del DMA" severity failure;
       peek(16#6C0F#, v); assert v < 128 report "DCSR bit 7 debe ir a 0 tras reconocer el DMA" severity failure;
       report "OK: DMA";
+
+      -- v1.7 (A2-05): volver a bloquear el ASIC (la secuencia sin el CD final) no cierra su pagina
+      for i in 0 to 14 loop outp(16#BC00#, SEQ(i)); end loop;
+      outp(16#BC00#, 16#A5#);
+      assert unl = '0' report "el ASIC deberia estar bloqueado" severity failure;
+      peek(16#6000#, v); assert v = 20 report "con el ASIC bloqueado la pagina deberia seguir abierta" severity failure;
+      report "OK: bloquear el ASIC deja la pagina abierta";
 
       report "TB_PLUS2 PASADO";
       done <= true; wait;
