@@ -13,10 +13,9 @@
 -- Tabla fila/columna extraida directamente de rtl/hid.sv (no de documentacion externa) -
 -- ver core/.research/PORTING-PLAN.md seccion "M1B" para el detalle de por que cada tecla
 -- va donde va y que se ha dejado fuera de M1 a proposito:
---   - las teclas del teclado numerico dedicado del CPC (Enter/./Copiar propios, distintos
---     de los de la fila principal) no tienen equivalente directo en el MEGA65 - sin mapear.
---   - los simbolos [ ] \ y las F-teclas F0/F2/F4/F6/F8 del keypad del CPC tampoco tienen
---     tecla MEGA65 dedicada - sin mapear (perdida menor, no bloquea arrancar ni escribir).
+--   - v1.7: COPY va en ALT, CLR en CLR HOME, f0 en F11 y el punto del keypad (f.) en F13.
+--     f2/f4/f6/f8 son Shift + F1/F3/F5/F7 (v1.5). El Enter del keypad sigue sin mapear.
+--   - los simbolos [ ] \ no tienen tecla MEGA65 dedicada - sin mapear (perdida menor).
 --   - la superposicion de joystick-como-teclado (filas Y=6/Y=9 en hid.sv) llega en Milestone 3,
 --     ver la seccion "Joystick" mas abajo.
 --
@@ -178,7 +177,8 @@ begin
       key_matrix(3)  <= key_state(m65_f9);         -- F9
       key_matrix(5)  <= key_state(m65_f3) and not v_shift;  -- F3
       key_matrix(4)  <= key_state(m65_f5) and v_shift;      -- F6 (Shift + F5)
-      -- bits 6/7 (Enter/. del keypad dedicado del CPC): sin tecla MEGA65, no mapeados
+      key_matrix(7)  <= key_state(m65_f13);        -- v1.7: f. del keypad (punto) en F13
+      -- bit 6 (Enter del keypad del CPC): sin mapear (el Return del MEGA65 es el Enter principal)
 
       -- Fila 1
       key_matrix(8)  <= key_state(m65_left_crsr);  -- Left
@@ -187,13 +187,17 @@ begin
       key_matrix(12) <= key_state(m65_f5) and not v_shift;  -- F5
       key_matrix(13) <= key_state(m65_f1) and not v_shift;  -- F1
       key_matrix(14) <= key_state(m65_f1) and v_shift;      -- F2 (Shift + F1)
-      -- bit1 (Copy/Insert del keypad), bit7 (F0): sin mapear
+      -- v1.7 (auditoria A4-09): COPY en ALT y f0 en F11. COPY es el cursor de copia del BASIC y
+      -- muchos juegos y menus lo piden; MiSTer lo pone en Insert, que el MEGA65 no tiene.
+      key_matrix(9)  <= key_state(m65_alt);        -- COPY
+      key_matrix(15) <= key_state(m65_f11);        -- f0
 
       -- Fila 2
       key_matrix(18) <= key_state(m65_return);     -- Enter (principal)
       key_matrix(20) <= key_state(m65_f3) and v_shift;      -- F4 (Shift + F3)
       key_matrix(21) <= v_shift and not v_fkey;            -- Shift (no con F1/F3/F5/F7)
       key_matrix(23) <= key_state(m65_ctrl);       -- Ctrl
+      key_matrix(16) <= key_state(m65_clr_home);   -- v1.7 (A4-09): CLR en CLR HOME
       -- bits 1/3/6 ([, ], \): simbolos sin tecla MEGA65 dedicada, sin mapear
 
       -- Fila 3
