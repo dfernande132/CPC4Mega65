@@ -377,11 +377,11 @@ constant OPTM_DY           : natural := 23;  -- v1.5 M9: +1 por "Cartridge:%s"  
 -- CPC4MEGA65 (M2): vuelven los items de montaje, ahora con disquetera de verdad detras
 -- (C_VDNUM=2 en globals.vhd). El orden importa: la PRIMERA linea con OPTM_G_MOUNT_DRV es la
 -- unidad 0 y la segunda la unidad 1, que es lo que el u765 ve como A: y B:. Al meter 3 lineas
--- al principio se han desplazado +3 todas las constantes C_MENU_* de mega65.vhd (ver el aviso
+-- al principio se han desplazado +3 todas las constantes C_MENU_* (v1.7: menu_pkg.vhd) (ver el aviso
 -- de abajo): es exactamente el foot-gun que documenta la wiki.
 --
 -- AVISO (Video Pipeline wiki, S3.4 - "el foot-gun mas comun de este fichero"): las constantes
--- C_MENU_* de mega65.vhd son numeros de linea de ESTE menu, empezando en 0, y nada comprueba
+-- C_MENU_* (v1.7: menu_pkg.vhd) son numeros de linea de ESTE menu, empezando en 0, y nada comprueba
 -- que sigan cuadrando al reordenar lineas. Si se toca este menu, hay que reajustarlas.
 --
 -- CPC4MEGA65 (M1B006): solo se ofrecen modos HDMI de 50Hz, por dos razones independientes:
@@ -411,7 +411,7 @@ constant OPTM_ITEMS        : string :=
    " Dandanator:%s\n"       &    -- 9   <- LOAD_ROM 3 (C_DEV_CPC_DAN, ROM de 512 KB)
    -- v1.5 (M8): submenu del modelo. El "%s" lo resuelve el framework con el item elegido del
    -- grupo (igual que el de la disquetera): "Model: CPC 6128". Cambiar de modelo reinicia el
-   -- CPC (main.vhd, model_rst_cnt). Todo lo de debajo baja 9 lineas (C_MENU_* en mega65.vhd).
+   -- CPC (main.vhd, model_rst_cnt). Todo lo de debajo baja 9 lineas (C_MENU_* en menu_pkg.vhd).
    -- v1.5 (M9): y una mas por la linea del cartucho.
    " Model: %s\n"           &    -- 10   submenu modelo: inicio
    " Model (CPC resets)\n"  &    -- 11

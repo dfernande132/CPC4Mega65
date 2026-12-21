@@ -14,6 +14,9 @@
 #          (+2 por el marco de la ventana; es un poco mas de lo que pide el firmware, a proposito).
 # Las cadenas de VHDL cuentan "\n" como dos caracteres, igual que las guarda el firmware.
 #
+# v1.7 (R5): tambien comprueba que cada C_MENU_* de vhdl/menu_pkg.vhd apunta a la linea de
+# OPTM_ITEMS marcada con "<- C_MENU_*" (el foot-gun de los numeros de linea a mano).
+#
 # Uso: python3 heap_check.py [--min-margin N]    (desde CORE/m2m-rom; sale con 1 si no cabe)
 import re, sys, os
 
@@ -100,4 +103,37 @@ if estructura > heap:
 if margen < min_margin:
     print('heap_check: ERROR: ERR_FATAL_HEAP2 (o margen menor que %d)' % min_margin)
     ok = False
+
+# v1.7 (R5): cada C_MENU_* de menu_pkg.vhd tiene que apuntar a la linea de OPTM_ITEMS marcada
+# con "<- C_MENU_*" en su comentario. Los alias (FLOPPY_TEST/WB, solo para el firmware) no
+# llevan marca y se saltan.
+pkg = read(os.path.join(vhdl, 'menu_pkg.vhd'))
+consts = {m.group(1): int(m.group(2))
+          for m in re.finditer(r'^constant\s+(C_MENU_\w+)\s*:\s*natural\s*:=\s*(\d+)', pkg, re.M)}
+marks = {}
+n = 0
+i = cfg.index('constant OPTM_ITEMS')
+for line in cfg[i:].split('\n'):
+    code, _, comment = line.partition('--')
+    found = re.findall(r'"([^"]*)"', code)
+    for m in re.finditer(r'<-\s*(C_MENU_\w+)', comment):
+        if m.group(1) in marks:
+            print('heap_check: ERROR: %s marcada en dos lineas de OPTM_ITEMS' % m.group(1))
+            ok = False
+        marks[m.group(1)] = n
+    n += sum(t.count('\\n') for t in found)
+    if code.rstrip().endswith(';'):
+        break
+checked = 0
+for name, line_no in sorted(marks.items()):
+    if name not in consts:
+        print('heap_check: ERROR: OPTM_ITEMS marca %s (linea %d), que no existe en menu_pkg.vhd' % (name, line_no))
+        ok = False
+    elif consts[name] != line_no:
+        print('heap_check: ERROR: %s = %d en menu_pkg.vhd, pero su linea en OPTM_ITEMS es la %d' % (name, consts[name], line_no))
+        ok = False
+    else:
+        checked += 1
+unmarked = sorted(set(consts) - set(marks))
+print('heap_check: menu: %d indices C_MENU_* comprobados; sin marca (alias): %s' % (checked, ', '.join(unmarked) or '-'))
 sys.exit(0 if ok else 1)

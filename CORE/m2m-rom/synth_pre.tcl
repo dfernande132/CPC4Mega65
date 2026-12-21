@@ -60,6 +60,7 @@ if {[file size $rom] < 100000} {
 foreach fuente [list \
       $m2m_rom_dir/m2m-rom.asm \
       $core_vhdl/mega65.vhd \
+      $core_vhdl/menu_pkg.vhd \
       $core_vhdl/globals.vhd] {
    if {[file mtime $rom] < [file mtime $fuente]} {
       error "CPC4MEGA65: $rom es anterior a $fuente. El firmware QNICE esta rancio:\
@@ -72,10 +73,12 @@ puts "CPC4MEGA65: firmware QNICE regenerado y al dia."
 # v1.7 (auditoria A4-08): el menu tiene que caber en el heap del OSM. Si no cabe, la build sale
 # perfecta y el core muere al abrir el menu (ERR_FATAL_HEAP1/2, como en la M5003). heap_check.py
 # hace las dos cuentas de M2M/rom/options.asm con config.vhd, globals.vhd y menu.asm, y sale
-# con 1 si no cabe. Se exige un margen minimo de 32 palabras para no ir al limite.
+# con 1 si no cabe. Se exige un margen minimo de 32 palabras para no ir al limite. Tambien
+# cruza los C_MENU_* de menu_pkg.vhd con las marcas "<- C_MENU_*" de OPTM_ITEMS (R5).
 if {[catch {exec wsl.exe -d Ubuntu -- bash -c "cd \"$m2m_rom_wsl\" && python3 -I heap_check.py --min-margin 32 2>&1"} salida]} {
    puts $salida
-   error "CPC4MEGA65: el menu no cabe en el heap del OSM (heap_check.py). Revisa OPTM_ITEMS en config.vhd."
+   error "CPC4MEGA65: heap_check.py ha fallado: el menu no cabe en el heap del OSM o un C_MENU_* de\
+ menu_pkg.vhd no apunta a su linea de OPTM_ITEMS (config.vhd). Mira la salida de arriba."
 }
 puts $salida
 
