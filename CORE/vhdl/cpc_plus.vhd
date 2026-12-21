@@ -8,7 +8,7 @@
 -- las lecturas de la pagina del ASIC) y decide:
 --
 --   1. Desbloqueo del ASIC. La secuencia de 17 bytes escrita en el selector de registro del
---      CRTC (&BCxx): asic_unlock.v, copiado tal cual del fork de renaudguerin.
+--      CRTC (&BCxx): cpc_plus_unlock.vhd (v1.7; hasta la 1.6, asic_unlock.v del fork de renaudguerin).
 --
 --   2. MMU del cartucho (reglas del ASIC, igual que rtl/plus/plus_mmu.v de ese fork):
 --        ROM alta (&C000-&FFFF), elegida con el puerto de seleccion de ROM (&DFxx, A13=0):
@@ -49,8 +49,8 @@
 --
 -- Origen: las reglas del ASIC (MMU, RMR2, desbloqueo, formato y tabla de la paleta) vienen del
 -- fork Plus/GX4000 de renaudguerin (https://github.com/renaudguerin/Amstrad_MiSTer, GPL, ver su
--- CREDITS.md), que a su vez cita la documentacion Arnold V del ASIC y CPCWiki. Solo se ha
--- copiado asic_unlock.v; lo demas esta reescrito aqui en VHDL para este core.
+-- CREDITS.md), que a su vez cita la documentacion Arnold V del ASIC y CPCWiki. Hasta la 1.6 se
+-- usaba su asic_unlock.v tal cual; desde la 1.7 todo esta escrito en VHDL para este core.
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -223,7 +223,6 @@ architecture synthesis of cpc_plus is
       end if;
       return p;
    end function mirror;
-   signal reset_n_r    : std_logic := '0';
 
 begin
 
@@ -234,28 +233,17 @@ begin
    -- Selector de registro del CRTC: &BC00 (A14 = 0, A9 = 0, A8 = 0)
    crtc_strobe <= io_wr_rise and plus_i and not cpu_addr_i(14) and not cpu_addr_i(9) and not cpu_addr_i(8);
 
-   i_asic_unlock : entity work.asic_unlock
+   -- v1.7 (auditoria L-01): implementacion propia (cpc_plus_unlock.vhd) en vez de asic_unlock.v
+   i_unlock : entity work.cpc_plus_unlock
       port map (
-         clk                  => clk_i,
-         RESET_N              => reset_n_r,
-         write_strobe         => crtc_strobe,
-         write_data           => cpu_dout_i,
-         unlocked             => unlocked,
-         sna_load             => '0',
-         sna_unlock           => '0',
-         sna_seq_state        => (others => '0'),
-         snap_unlock_progress => open
-      ); -- i_asic_unlock
+         clk_i      => clk_i,
+         reset_i    => reset_i,
+         strobe_i   => crtc_strobe,
+         data_i     => cpu_dout_i,
+         unlocked_o => unlocked
+      ); -- i_unlock
 
    unlocked_o <= unlocked and plus_i;
-
-   -- asic_unlock.v tiene reset asincrono: se le da registrado, sin glitches
-   p_reset : process (clk_i)
-   begin
-      if rising_edge(clk_i) then
-         reset_n_r <= not reset_i;
-      end if;
-   end process p_reset;
 
    ----------------------------------------------------------------------------------------------
    -- Registros que el ASIC espia del bus
