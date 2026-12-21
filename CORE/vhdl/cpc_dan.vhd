@@ -60,7 +60,8 @@ entity cpc_dan is
       fill_tgl_o     : out std_logic;                       -- cambia = copiar fill_page_o a fill_slot_o
       fill_page_o    : out std_logic_vector(4 downto 0);
       fill_slot_o    : out std_logic_vector(3 downto 0);
-      fill_done_i    : in  std_logic                        -- pulso: copia terminada
+      fill_done_i    : in  std_logic;                       -- pulso: copia terminada
+      pages_i        : in  std_logic_vector(31 downto 0)    -- v1.7 (A3-04): slots que trae la ROM
    );
 end entity cpc_dan;
 
@@ -106,22 +107,10 @@ architecture synthesis of cpc_dan is
    ----------------------------------------------------------------------------------------------
    -- Cache
    ----------------------------------------------------------------------------------------------
-   type t_slot_of is array (0 to 31) of unsigned(3 downto 0);
-   type t_page_of is array (0 to 15) of unsigned(4 downto 0);
-   type t_last    is array (0 to 1) of unsigned(4 downto 0);
-   signal slot_of            : t_slot_of := (others => (others => '0'));
-   signal page_of            : t_page_of := (others => (others => '0'));
-   signal used               : std_logic_vector(15 downto 0) := (others => '0');   -- hueco con slot
-   signal resident           : std_logic_vector(31 downto 0) := (others => '0');
+   type t_last    is array (0 to 1) of std_logic_vector(4 downto 0);
    signal last_pg            : t_last := (others => (others => '0'));
-   signal page               : unsigned(4 downto 0);
    signal dan_rd             : std_logic;
    signal miss               : std_logic;
-   signal filling            : std_logic := '0';
-   signal fill_tgl           : std_logic := '0';
-   signal fill_page          : unsigned(4 downto 0) := (others => '0');
-   signal fill_slot          : unsigned(3 downto 0) := (others => '0');
-   signal rr                 : unsigned(3 downto 0) := (others => '0');
 
 begin
 
@@ -298,69 +287,42 @@ begin
    ep_slot  <= ZoneSlotN(0) when A14 = '0' and A15 = ZoneAlloc(0) else ZoneSlotN(1);
 
    ----------------------------------------------------------------------------------------------
-   -- Cache (como cpc_plus.vhd)
+   -- Cache (v1.7, R2: page_cache.vhd, la misma que el cartucho del CPC+)
    ----------------------------------------------------------------------------------------------
 
-   page    <= unsigned(ep_slot);
    dan_rd  <= dan_i and not nEpChipE and rd_i;
-   miss    <= dan_rd and not resident(to_integer(page));
-
    rd_o    <= dan_rd;
-   slot_o  <= std_logic_vector(slot_of(to_integer(page)));
    wait_o  <= miss;
 
-   p_cache : process (clk_i)
-      variable v_slot : unsigned(3 downto 0);
-      variable v_p0, v_p1 : unsigned(3 downto 0);
-      variable v_ok0, v_ok1 : boolean;
+   -- Se protegen los ultimos slots leidos por cada mitad del mapa (las dos zonas)
+   p_last : process (clk_i)
    begin
       if rising_edge(clk_i) then
          if dan_i = '0' then
-            -- Sin ROM (o mientras se carga): cache vacia
-            used     <= (others => '0');
-            resident <= (others => '0');
-            filling  <= '0';
-            rr       <= (others => '0');
-         else
-            if dan_rd = '1' and miss = '0' then
-               last_pg(to_integer(unsigned'('0' & A14))) <= page;
-            end if;
-
-            if filling = '0' then
-               if miss = '1' then
-                  v_p0  := slot_of(to_integer(last_pg(0)));
-                  v_p1  := slot_of(to_integer(last_pg(1)));
-                  v_ok0 := resident(to_integer(last_pg(0))) = '1' and last_pg(0) /= page;
-                  v_ok1 := resident(to_integer(last_pg(1))) = '1' and last_pg(1) /= page;
-                  v_slot := rr;
-                  for t in 0 to 2 loop
-                     if (v_ok0 and v_slot = v_p0) or (v_ok1 and v_slot = v_p1) then
-                        v_slot := v_slot + 1;
-                     end if;
-                  end loop;
-                  if used(to_integer(v_slot)) = '1' then
-                     resident(to_integer(page_of(to_integer(v_slot)))) <= '0';   -- el que sale
-                  end if;
-                  used(to_integer(v_slot)) <= '0';
-                  fill_page <= page;
-                  fill_slot <= v_slot;
-                  fill_tgl  <= not fill_tgl;
-                  filling   <= '1';
-               end if;
-            elsif fill_done_i = '1' then
-               slot_of(to_integer(fill_page)) <= fill_slot;
-               page_of(to_integer(fill_slot)) <= fill_page;
-               used(to_integer(fill_slot))    <= '1';
-               resident(to_integer(fill_page)) <= '1';
-               rr      <= fill_slot + 1;
-               filling <= '0';
-            end if;
+            last_pg <= (others => (others => '0'));
+         elsif dan_rd = '1' and miss = '0' then
+            last_pg(to_integer(unsigned'('0' & A14))) <= ep_slot;
          end if;
       end if;
-   end process p_cache;
+   end process p_last;
 
-   fill_tgl_o  <= fill_tgl;
-   fill_page_o <= std_logic_vector(fill_page);
-   fill_slot_o <= std_logic_vector(fill_slot);
+   i_cache : entity work.page_cache
+      port map (
+         clk_i       => clk_i,
+         active_i    => dan_i,
+         warm_i      => '0',
+         pages_i     => pages_i,
+         rd_i        => dan_rd,
+         req_page_i  => ep_slot,
+         prot0_i     => last_pg(0),
+         prot1_i     => last_pg(1),
+         slot_o      => slot_o,
+         eff_page_o  => open,
+         miss_o      => miss,
+         fill_tgl_o  => fill_tgl_o,
+         fill_page_o => fill_page_o,
+         fill_slot_o => fill_slot_o,
+         fill_done_i => fill_done_i
+      ); -- i_cache
 
 end architecture synthesis;

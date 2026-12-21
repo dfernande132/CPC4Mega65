@@ -780,7 +780,8 @@ begin
          fill_tgl_o   => dan_fill_tgl,
          fill_page_o  => dan_fill_page,
          fill_slot_o  => dan_fill_slot,
-         fill_done_i  => cart_fill_done_i
+         fill_done_i  => cart_fill_done_i,
+         pages_i      => cart_pages_i          -- v1.7 (A3-04)
       ); -- i_cpc_dan
 
    -- Un solo relleno a la vez (cpc_cart.vhd): cada bloque cambia su toggle y manda su pagina

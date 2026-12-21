@@ -185,44 +185,12 @@ architecture synthesis of cpc_plus is
    type t_pens is array (0 to 15) of std_logic_vector(4 downto 0);
    signal pen_hist     : t_pens := (others => (others => '0'));
 
-   -- Cache de paginas
-   type t_slot_of is array (0 to 31) of unsigned(3 downto 0);
-   type t_page_of is array (0 to 15) of unsigned(4 downto 0);
-   function init_slot_of return t_slot_of is
-      variable r : t_slot_of;
-   begin
-      for p in 0 to 31 loop r(p) := to_unsigned(p mod 16, 4); end loop;
-      return r;
-   end function;
-   function init_page_of return t_page_of is
-      variable r : t_page_of;
-   begin
-      for k in 0 to 15 loop r(k) := to_unsigned(k, 5); end loop;
-      return r;
-   end function;
-   signal slot_of      : t_slot_of := init_slot_of;   -- pagina n en el hueco n
-   signal page_of      : t_page_of := init_page_of;
-   signal resident     : std_logic_vector(31 downto 0) := x"0000FFFF";
+   -- Cache de paginas (v1.7: page_cache.vhd, comun con el Dandanator)
    signal req_page     : unsigned(4 downto 0);
-   signal eff_page     : unsigned(4 downto 0);
-   signal low_eff      : unsigned(4 downto 0);
-   signal high_eff     : unsigned(4 downto 0);
+   signal low_page     : unsigned(4 downto 0);
    signal cart_hit     : std_logic;   -- la lectura es del cartucho (este o no en la cache)
-   signal miss         : std_logic;
-   signal filling      : std_logic := '0';
-   signal fill_tgl     : std_logic := '0';
-   signal fill_page    : unsigned(4 downto 0) := (others => '0');
-   signal fill_slot    : unsigned(3 downto 0) := (others => '0');
-   signal rr           : unsigned(3 downto 0) := (others => '0');
+   signal warm         : std_logic;
 
-   -- La pagina que de verdad se lee: 16..31 que no estan en el cartucho se reflejan en 0..15
-   function mirror(p : unsigned(4 downto 0); pages : std_logic_vector(31 downto 0)) return unsigned is
-   begin
-      if p(4) = '1' and pages(to_integer(p)) = '0' then
-         return '0' & p(3 downto 0);
-      end if;
-      return p;
-   end function mirror;
 
 begin
 
@@ -445,9 +413,7 @@ begin
    -- Pagina pedida: la de la ROM alta en &C000-&FFFF, la de la ROM baja en el resto (la BRAM
    -- necesita la direccion tambien fuera del ciclo de lectura: su dato sale un ciclo despues).
    req_page <= unsigned(high_page) when cpu_addr_i(15 downto 14) = "11" else "00" & unsigned(rmr2(2 downto 0));
-   eff_page <= mirror(req_page, pages_i);
-   low_eff  <= mirror("00" & unsigned(rmr2(2 downto 0)), pages_i);
-   high_eff <= mirror(unsigned(high_page), pages_i);
+   low_page <= "00" & unsigned(rmr2(2 downto 0));
 
    p_decode : process (all)
    begin
@@ -462,64 +428,33 @@ begin
    end process p_decode;
 
    cart_rd_o   <= cart_hit;
-   cart_page_o <= std_logic_vector(slot_of(to_integer(eff_page)));
-   miss        <= cart_hit and not resident(to_integer(eff_page));
-   wait_o      <= miss;
 
    ----------------------------------------------------------------------------------------------
-   -- Cache: una copia cada vez. El hueco se elige por turnos, saltando los que tienen la pagina
-   -- de la ROM baja o de la alta en uso (si no, una rutina que salta entre las dos se pisaria).
+   -- Cache (v1.7, R2: page_cache.vhd). Se protegen las paginas de la ROM baja y de la alta en uso
+   -- (si no, una rutina que salta entre las dos se pisaria). El de juego llega con las paginas
+   -- 0..15 ya en sus huecos; el de sistema (M9203), no.
    ----------------------------------------------------------------------------------------------
 
-   p_cache : process (clk_i)
-      variable v_slot : unsigned(3 downto 0);
-      variable v_prot_lo, v_prot_hi : unsigned(3 downto 0);
-      variable v_lo_ok, v_hi_ok : boolean;
-   begin
-      if rising_edge(clk_i) then
-         if plus_i = '0' then
-            -- Sin cartucho (o mientras se carga): la pagina n en el hueco n
-            slot_of  <= init_slot_of;
-            page_of  <= init_page_of;
-            -- El de juego llega con las paginas 0..15 ya en sus huecos; el de sistema (M9203), no
-            if cold_i = '1' then
-               resident <= (others => '0');
-            else
-               resident <= x"0000FFFF";
-            end if;
-            filling  <= '0';
-            rr       <= (others => '0');
-         elsif filling = '0' then
-            if miss = '1' then
-               v_prot_lo := slot_of(to_integer(low_eff));
-               v_prot_hi := slot_of(to_integer(high_eff));
-               v_lo_ok   := resident(to_integer(low_eff)) = '1';
-               v_hi_ok   := resident(to_integer(high_eff)) = '1';
-               v_slot    := rr;
-               for t in 0 to 2 loop
-                  if (v_lo_ok and v_slot = v_prot_lo) or (v_hi_ok and v_slot = v_prot_hi) then
-                     v_slot := v_slot + 1;
-                  end if;
-               end loop;
-               resident(to_integer(page_of(to_integer(v_slot)))) <= '0';   -- el que sale
-               fill_page <= eff_page;
-               fill_slot <= v_slot;
-               fill_tgl  <= not fill_tgl;
-               filling   <= '1';
-            end if;
-         elsif fill_done_i = '1' then
-            slot_of(to_integer(fill_page)) <= fill_slot;
-            page_of(to_integer(fill_slot)) <= fill_page;
-            resident(to_integer(fill_page)) <= '1';
-            rr      <= fill_slot + 1;
-            filling <= '0';
-         end if;
-      end if;
-   end process p_cache;
+   warm <= not cold_i;
 
-   fill_tgl_o  <= fill_tgl;
-   fill_page_o <= std_logic_vector(fill_page);
-   fill_slot_o <= std_logic_vector(fill_slot);
+   i_cache : entity work.page_cache
+      port map (
+         clk_i       => clk_i,
+         active_i    => plus_i,
+         warm_i      => warm,
+         pages_i     => pages_i,
+         rd_i        => cart_hit,
+         req_page_i  => std_logic_vector(req_page),
+         prot0_i     => std_logic_vector(low_page),
+         prot1_i     => high_page,
+         slot_o      => cart_page_o,
+         eff_page_o  => open,
+         miss_o      => wait_o,
+         fill_tgl_o  => fill_tgl_o,
+         fill_page_o => fill_page_o,
+         fill_slot_o => fill_slot_o,
+         fill_done_i => fill_done_i
+      ); -- i_cache
 
    p_asic_read : process (all)
    begin

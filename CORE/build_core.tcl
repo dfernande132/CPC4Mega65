@@ -157,6 +157,9 @@ set old_unlock [get_files -quiet "*/plus/asic_unlock.v"]
 if {[llength $old_unlock] > 0} { remove_files $old_unlock }
 add_files -norecurse -fileset sources_1 [list "$core_dir/vhdl/cpc_plus_unlock.vhd"]
 set_property file_type {VHDL 2008} [get_files "$core_dir/vhdl/cpc_plus_unlock.vhd"]
+# v1.7 (R2): cache de paginas comun al CPC+ y al Dandanator
+add_files -norecurse -fileset sources_1 [list "$core_dir/vhdl/page_cache.vhd"]
+set_property file_type {VHDL 2008} [get_files "$core_dir/vhdl/page_cache.vhd"]
 add_files -norecurse -fileset sources_1 [list "$core_dir/vhdl/cpc_plus.vhd"]
 set_property file_type {VHDL 2008} [get_files "$core_dir/vhdl/cpc_plus.vhd"]
 add_files -norecurse -fileset sources_1 [list "$core_dir/vhdl/cpc_plus_spr.vhd" "$core_dir/vhdl/cpc_plus_dma.vhd"]

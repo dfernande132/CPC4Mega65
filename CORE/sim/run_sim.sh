@@ -21,11 +21,11 @@ for tb in ${TBS:-tb_fdc_phys tb_fdd_util tb_cpc_roms tb_cpc_plus tb_cpc_plus2 tb
    case $tb in
       tb_cpc_roms) srcs="$V14 ../M2M/vhdl/memory/avm_fifo.vhd ../M2M/vhdl/qnice2hyperram.vhd vhdl/cpc_roms.vhd vhdl/cpc_cart.vhd sim/tb_cpc_roms.vhd";;
       tb_cpc_sna)  srcs="$V14 vhdl/cpc_sna.vhd sim/tb_cpc_sna.vhd";;
-      tb_cpc_plus) srcs="vhdl/cpc_plus_unlock.vhd vhdl/cpc_plus_spr.vhd vhdl/cpc_plus_dma.vhd vhdl/cpc_plus.vhd sim/tb_cpc_plus.vhd";;
-      tb_cpc_plus2) srcs="vhdl/cpc_plus_unlock.vhd vhdl/cpc_plus_spr.vhd vhdl/cpc_plus_dma.vhd vhdl/cpc_plus.vhd sim/tb_cpc_plus2.vhd";;
-      tb_cpc_cart) srcs="$V14 ../M2M/vhdl/memory/avm_fifo.vhd ../M2M/vhdl/qnice2hyperram.vhd vhdl/cpc_plus_unlock.vhd vhdl/cpc_plus_spr.vhd vhdl/cpc_plus_dma.vhd vhdl/cpc_plus.vhd vhdl/cpc_cart.vhd sim/tb_cpc_cart.vhd";;
+      tb_cpc_plus) srcs="vhdl/cpc_plus_unlock.vhd vhdl/page_cache.vhd vhdl/cpc_plus_spr.vhd vhdl/cpc_plus_dma.vhd vhdl/cpc_plus.vhd sim/tb_cpc_plus.vhd";;
+      tb_cpc_plus2) srcs="vhdl/cpc_plus_unlock.vhd vhdl/page_cache.vhd vhdl/cpc_plus_spr.vhd vhdl/cpc_plus_dma.vhd vhdl/cpc_plus.vhd sim/tb_cpc_plus2.vhd";;
+      tb_cpc_cart) srcs="$V14 ../M2M/vhdl/memory/avm_fifo.vhd ../M2M/vhdl/qnice2hyperram.vhd vhdl/cpc_plus_unlock.vhd vhdl/page_cache.vhd vhdl/cpc_plus_spr.vhd vhdl/cpc_plus_dma.vhd vhdl/cpc_plus.vhd vhdl/cpc_cart.vhd sim/tb_cpc_cart.vhd";;
       tb_cpc_cart_dan) srcs="$V14 ../M2M/vhdl/memory/avm_fifo.vhd ../M2M/vhdl/qnice2hyperram.vhd vhdl/cpc_cart.vhd sim/tb_cpc_cart_dan.vhd";;
-      tb_cpc_cart_chain) srcs="$V14 ../M2M/vhdl/memory/avm_fifo.vhd ../M2M/vhdl/memory/avm_arbit.vhd ../M2M/vhdl/memory/avm_arbit_general.vhd ../M2M/vhdl/qnice2hyperram.vhd vhdl/cpc_plus_unlock.vhd vhdl/cpc_plus_spr.vhd vhdl/cpc_plus_dma.vhd vhdl/cpc_plus.vhd vhdl/cpc_cart.vhd sim/tb_cpc_cart_chain.vhd";;
+      tb_cpc_cart_chain) srcs="$V14 ../M2M/vhdl/memory/avm_fifo.vhd ../M2M/vhdl/memory/avm_arbit.vhd ../M2M/vhdl/memory/avm_arbit_general.vhd ../M2M/vhdl/qnice2hyperram.vhd vhdl/cpc_plus_unlock.vhd vhdl/page_cache.vhd vhdl/cpc_plus_spr.vhd vhdl/cpc_plus_dma.vhd vhdl/cpc_plus.vhd vhdl/cpc_cart.vhd sim/tb_cpc_cart_chain.vhd";;
       tb_cpc_tape) srcs="$V14 ../M2M/vhdl/memory/avm_fifo.vhd ../M2M/vhdl/memory/avm_arbit.vhd ../M2M/vhdl/qnice2hyperram.vhd Amstrad_MiSTer/rtl/tzxplayer.vhd vhdl/cpc_tape.vhd sim/tb_cpc_tape.vhd";;
       tb_fdc_phys) srcs="vhdl/floppy_phys.vhd vhdl/fdd_mfm_rx.vhd vhdl/fdd_mfm_tx.vhd vhdl/fdc_phys.vhd vhdl/fdd_util.vhd vhdl/cpc_fdd.vhd sim/drive_model.vhd sim/tb_fdc_phys.vhd";;
       tb_fdd_util) srcs="vhdl/floppy_phys.vhd vhdl/fdd_mfm_rx.vhd vhdl/fdd_mfm_tx.vhd vhdl/fdc_phys.vhd vhdl/fdd_util.vhd vhdl/cpc_fdd.vhd sim/drive_model.vhd sim/tb_fdd_util.vhd";;
