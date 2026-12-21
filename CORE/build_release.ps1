@@ -9,8 +9,8 @@
 #   build_R3.log / build_R6.log, SHA256SUMS.txt y BUILD-INFO.txt (commit, estrategia, timing)
 #
 # Uso (PowerShell, desde cualquier carpeta):
-#   .\CORE\build_release.ps1 -Version v1.7 -Build M11001
-#   .\CORE\build_release.ps1 -Version v1.7 -Build M11001 -Boards R6 -Strategy Performance_Explore
+#   .\CORE\build_release.ps1 -Version v1.7 -Build M17001
+#   .\CORE\build_release.ps1 -Version v1.7 -Build M17001 -Boards R6 -Strategy Performance_Explore
 #
 # Estrategia: por defecto la de siempre (directivas de M5003). Si una placa falla el timing,
 # se repite SOLO la implementacion con Performance_Explore (CORE\impl_only.tcl), que es como

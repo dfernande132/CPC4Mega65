@@ -106,8 +106,8 @@ constant SCR_WELCOME : string :=
    -- M10002 = el relleno de la cache del Dandanator ya no se cancela (cpc_cart.vhd).
    -- M10003 = Sonic: PAUSE de N lineas, opcodes DMA combinables, scroll vertical que avanza la fila.
    -- M10004 = release v1.6: menu "V1.6", build R6 reproducible desde el repo.
-   -- v1.7: M11001 = arreglos de la auditoria de la 1.6 (A1, A2, A3, A4) y reestructuracion (R2, R4, R5, R9).
-   "Status: v1.7 (M11001)\n\n" &
+   -- v1.7: M17001 = arreglos de la auditoria de la 1.6 (A1, A2, A3, A4) y reestructuracion (R2, R4, R5, R9).
+   "Status: v1.7 (M17001)\n\n" &
 
    "Based on MiSTer-devel/Amstrad_MiSTer\n" &
    "Powered by MiSTer2MEGA65,\n" &
