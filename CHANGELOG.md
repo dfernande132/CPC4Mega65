@@ -1,13 +1,17 @@
 CPC4MEGA65 Changelog
 ====================
 
-Version 1.6 (build M10003)
+Version 1.6 (build M10004)
 --------------------------
 
 **Dandanator ROMs, and Sonic the Hedgehog on the CPC+.** Tested on MEGA65
 hardware with Los Amores de Brunilda and The Sword of Ianna (512 KB each)
 and with the Sonic the Hedgehog cartridge. Both boards meet timing (R6 and
-R3; the R6 build uses Vivado's Performance_Explore implementation).
+R3; the R6 build uses Vivado's Performance_Explore implementation, now
+`build_core.tcl -tclargs Performance_Explore`). Build M10004 is the M10003
+code, tested on hardware, with "V1.6" in the last line of the menu (M10003
+still said "V1.5"), the build strategy as a script argument, and the credits
+and licenses of every piece in `AUTHORS`.
 
 ### CPC+ fixes (M10003)
 

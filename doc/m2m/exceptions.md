@@ -514,3 +514,111 @@ modos 576p la salida es 4:3 y los 768x208 saldrian estirados en vertical.
 
 **Al actualizar M2M**: si `crop.vhd` sigue con constantes fijas, volver a poner estas. Si pasa a
 tener generics, darselos desde el core y quitar esta excepcion.
+
+Cambios de la 1.4, la 1.5 y la 1.6 (anadidos el 2026-12-21, tras la auditoria de la 1.6)
+--------------------------------------------------------------------------------------
+
+Las entradas de arriba llegan a la 1.2. Estas cubren lo que faltaba: dos cambios del framework
+que ya estaban en el codigo con la etiqueta `M2M-UPSTREAM` y los cambios del submodulo para el
+CPC+ (rama `cpc4mega65` de `dfernande132/Amstrad_MiSTer`, commits def43ed a 4025ee8 sobre
+3a34c98). En el submodulo, todo lo del CPC+ esta filtrado por `plus_mode`: con el modelo 464,
+664 o 6128 el comportamiento es el original, salvo el reset de R7 del AY (abajo).
+
+### `M2M/rom/menu.asm`, `options.asm`, `sysdef.asm`, `strings.asm` y `optm_deps.asm` (nuevo): lineas de menu dependientes (osm-deps, framework fase B, 2026-09-20)
+
+**Que**: las lineas del menu pueden depender de otra (`OPTM_DEP`/`OPTM_DEP2` en `config.vhd`,
+formato de dependencias 2, numero magico 0x2DEF). Una linea dependiente solo se ve mientras el
+grupo "madre" tiene elegido uno de los elementos de una mascara de 4 bits. Es solo una capa de
+visibilidad: cada linea conserva su bit de `osm_control`, su byte en el fichero de configuracion
+y su valor por defecto. `optm_deps.asm` trae las cuatro rutinas de C64MEGA65 (su issue #229) tal
+cual; `OPTM_STRUCTSIZE` pasa de 19 a 20; `strings.asm` anade los cinco errores fatales del
+validador. Etiqueta en el codigo: `M2M-UPSTREAM osm-deps`.
+
+**Por que**: el menu de la disquetera interna (M4) y el de modelos (M8) necesitan lineas que
+solo tienen sentido con cierta opcion elegida.
+
+**Seguridad**: si `config.vhd` no devuelve 0x2DEF, el sondeo lo desactiva y el menu se comporta
+como el original. La rutina `OPTM_LIVE_TEXT` (`M2M-UPSTREAM live-text`, menu.asm) se trajo pero
+no se llama desde ningun sitio.
+
+**Al actualizar M2M**: si upstream ya trae osm-deps (C64MEGA65 y M2M develop van en esa
+direccion), quedarse con su version y comprobar que `config.vhd` sigue dando el mismo formato.
+Si no, volver a aplicar estos ficheros. Ojo con `MENU_HEAP_SIZE`: con la estructura de 20
+palabras el menu actual deja unas 155 palabras libres.
+
+### `M2M/rom/shell.asm`: Espacio descarga un fichero CRT/ROM cargado (crtrom-unload, v1.4, M7002, 2026-12-13)
+
+**Que**: en `HANDLE_MOUNTING`, en modo CRT/ROM, la tecla Espacio (`OPTM_KEY_SELALT`) sobre una
+linea con fichero cargado lo descarga: borra la marca de `CRTROM_MAN_LDF`, escribe IDLE en el
+CSR STATUS del dispositivo y redibuja el menu con "<Load>". Return, o Espacio en una linea vacia,
+abren el navegador como antes. Etiqueta: `M2M-UPSTREAM crtrom-unload (CPC4MEGA65)`.
+
+**Por que**: sin esto no habia forma de quitar una cinta, una instantanea, una ROM o un
+cartucho sin apagar. Que significa IDLE lo decide cada dispositivo (`cpc_roms`, `cpc_tape`,
+`cpc_sna`, `cpc_cart`): volver a la ROM de serie, parar la cinta, etc.
+
+**Al actualizar M2M**: volver a poner este bloque al principio de la rama CRT/ROM de
+`HANDLE_MOUNTING`. Es candidato a proponerlo a upstream.
+
+### `rtl/Amstrad_motherboard.v`: puertos del ASIC del CPC+ (v1.5, M9 y M9205)
+
+**Que**:
+- Entradas `plus_mode` y `plus_unlocked`, que pasan al Gate Array; salidas `ga_pen` y `ga_disp`
+  (pluma y "pixel de pantalla") para la paleta de 12 bits y los sprites de `cpc_plus.vhd`.
+- Salidas que el ASIC necesita ver: `ga_int` (contador de 52 lineas), `crtc_hsync`,
+  `crtc_vsync`, `crtc_row` (VC), `crtc_ra` (RC), `crtc_in_adj`.
+- Entradas que el ASIC pone: `plus_splt`, `plus_ssa`, `plus_vscroll` (al CRTC, y `ra_eff` suma
+  el scroll vertical a RA en la direccion de video), `plus_int`, `plus_ga_int_off` (con PRI
+  distinto de 0 la interrupcion del GA no llega al Z80), y `plus_psg_we/reg/data` (DMA al AY).
+- `int_n = (INT_n | plus_ga_int_off) & ~plus_int & ~irq`.
+- `wait_n = (... | no_wait) & ~plus_wait`: un fallo de la cache de paginas para al Z80 incluso
+  en modo rapido. Desde la 1.6 `main.vhd` conecta aqui `plus_wait or dan_wait` (Dandanator).
+- MMU: `romen_n | plus_mode` (M9205). En el 6128+ las ROM las coloca el ASIC, que puede llevar
+  la baja a &4000 o &8000; si la MMU viera el ROMEN del Gate Array, con la ROM baja activa
+  leeria la RAM de &0000-&3FFF en otro sitio (Burnin' Rubber se colgaba al empezar).
+
+**Al actualizar**: volver a anadir los puertos y las cuatro expresiones. Con `plus_mode = 0`,
+`plus_int = 0` y `plus_ga_int_off = 0` todo queda como el original.
+
+### `rtl/GA40010/ga40010.sv` y `rtl/GA40010/video.sv`: modo Plus, pluma y DISP (v1.5, M9)
+
+**Que**:
+- Puertos `PLUS`, `PLUS_UNLOCKED`, `PEN` (6 bits: blank y codigo de color) y `DISP`.
+- En modo Plus, tintas identidad (`inkr_eff[k] = k`, borde = 16): el GA dice que pluma pinta y
+  la paleta de 12 bits la pone `cpc_plus.vhd`.
+- `ctrl_en` no se activa con el ASIC desbloqueado y D[5] = 1: esas escrituras (`101xxxxx`) son
+  RMR2, del ASIC, y no deben cambiar el modo ni las ROM del GA.
+- `video.sv`: registro `PEN` en el mismo proceso que RED/GREEN/BLUE y `DISP` = `u1008`
+  retrasado dos `cen_16`, para que quede alineado con `PEN`.
+
+**Nota**: `PEN` entra en un registro con reset asincrono `FORCE_BLANK`, que es combinacional
+(`HCNTLT28 | HSYNC_I`); el patron ya existia en upstream para RGB. No ha dado problemas.
+
+### `rtl/UM6845R.v`: pantalla partida, contadores y scroll vertical del CPC+ (v1.5, M9; v1.6, M10003)
+
+**Que**:
+- Puertos `PLUS`, `SPLT`, `SSA`, `ROW` (VC), `IN_ADJ` y `VSCROLL`.
+- Pantalla partida: al acabar la linea `{VC[4:0], RC[2:0]} == SPLT` (SPLT distinto de 0, fuera
+  del ajuste vertical) el puntero de fila pasa a SSA.
+- En modo Plus, la direccion R12/R13 solo se recarga al empezar la pantalla (como el tipo 0;
+  `CRTC1_reload` lleva `~PLUS`), y desde M10003 el puntero de fila avanza cuando la linea ya
+  desplazada (`RA + VSCROLL`) llega a R9, para que la fila cambie antes de que el scroll devuelva
+  RA a 0 (Sonic).
+
+**Limitacion conocida**: `crtc_type` sigue fijo a 1 en `main.vhd`; en modo Plus esto es "tipo 1
+con los parches de arriba", no un tipo 3 completo. Con R9 menor que 7 y VSCROLL distinto de 0, la
+condicion del puntero de fila puede cumplirse en varias lineas de la misma fila (pendiente).
+
+### `rtl/YM2149.sv`: R7 a 0 en el reset y escritura directa del DMA (v1.5, M9 y M9204)
+
+**Que**:
+- Reset: se quita `ymreg[7] <= '1`; todos los registros vuelven a 0, como dice el datasheet del
+  AY. Con R7 = FF el puerto A quedaba como salida y leer R14 daba 00: los cartuchos del CPC+, que
+  leen el teclado sin programar R7, veian todas las teclas pulsadas (intro de Pang). **Este cambio
+  si afecta a los modelos clasicos**, y es una mejora: el fork de renaudguerin hizo el mismo
+  arreglo por su cuenta.
+- Puertos `DMA_WE`, `DMA_REG`, `DMA_DATA`: el DMA del CPC+ escribe en un registro sin tocar el
+  registro elegido por la CPU. Tiene prioridad sobre `BDIR`; si escribe R13, reinicia la envolvente.
+
+**Licencia**: `YM2149.sv` es de MikeJ con una clausula de estilo BSD que pide reproducir su aviso
+de copyright tambien en la forma sintetizada. El aviso esta en `AUTHORS`.

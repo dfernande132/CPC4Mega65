@@ -12,9 +12,20 @@ set_param general.maxThreads 8
 # build_core_r3.tcl antes de hacer "source" de este; lanzado directamente, es el R6.
 #   vivado -mode batch -source CORE/build_core.tcl       (R6)
 #   vivado -mode batch -source CORE/build_core_r3.tcl    (R3)
+#
+# CPC4MEGA65 (v1.6): estrategia de implementacion opcional como primer argumento.
+#   vivado -mode batch -source CORE/build_core.tcl -tclargs Performance_Explore
+# Sin argumento se usan las directivas de la M5003 de mas abajo. El .cor R6 de la 1.6 salio
+# con Performance_Explore: con las directivas por defecto el R6 de M10003 fallaba hold
+# (WHS -0,056 ns en la HyperRAM). CHANGELOG.md dice que estrategia lleva cada .cor.
+# CORE/impl_only.tcl repite solo la implementacion (mismo synth_1) con otra estrategia.
 set core_dir [file normalize [file dirname [info script]]]
 if {![info exists board]} { set board R6 }
-puts "CPC4MEGA65: placa $board, proyecto $core_dir/CORE-$board.xpr"
+if {![info exists impl_strategy]} {
+    set impl_strategy ""
+    if {[llength $argv] > 0} { set impl_strategy [lindex $argv 0] }
+}
+puts "CPC4MEGA65: placa $board, proyecto $core_dir/CORE-$board.xpr, estrategia '[expr {$impl_strategy eq "" ? "M5003" : $impl_strategy}]'"
 
 open_project "$core_dir/CORE-$board.xpr"
 
@@ -181,10 +192,18 @@ if {[get_property PROGRESS [get_runs synth_1]] != "100%"} {
 # aparece en el. La primera build de la M5 fallo timing ahi (WNS -0.106 ns) anadiendo un 0,09%
 # de LUTs. Pedirle a Vivado mas esfuerzo no toca ni el RTL ni las constraints. Ademas los xdc
 # llevan el pblock de la HyperRAM de M2M develop (ver doc/m2m/exceptions.md).
-set_property STEPS.PLACE_DESIGN.ARGS.DIRECTIVE ExtraTimingOpt [get_runs impl_1]
-set_property STEPS.ROUTE_DESIGN.ARGS.DIRECTIVE Explore [get_runs impl_1]
-set_property STEPS.POST_ROUTE_PHYS_OPT_DESIGN.IS_ENABLED true [get_runs impl_1]
-set_property STEPS.POST_ROUTE_PHYS_OPT_DESIGN.ARGS.DIRECTIVE AggressiveExplore [get_runs impl_1]
+if {$impl_strategy eq ""} {
+    set_property strategy "Vivado Implementation Defaults" [get_runs impl_1]
+    set_property STEPS.PLACE_DESIGN.ARGS.DIRECTIVE ExtraTimingOpt [get_runs impl_1]
+    set_property STEPS.ROUTE_DESIGN.ARGS.DIRECTIVE Explore [get_runs impl_1]
+    set_property STEPS.POST_ROUTE_PHYS_OPT_DESIGN.IS_ENABLED true [get_runs impl_1]
+    set_property STEPS.POST_ROUTE_PHYS_OPT_DESIGN.ARGS.DIRECTIVE AggressiveExplore [get_runs impl_1]
+} else {
+    # La estrategia fija sus propias directivas (el proyecto guarda las de una build anterior,
+    # por eso se pone siempre, tambien la de por defecto en la rama de arriba).
+    set_property strategy $impl_strategy [get_runs impl_1]
+}
+puts "IMPL strategy=[get_property strategy [get_runs impl_1]] place=[get_property STEPS.PLACE_DESIGN.ARGS.DIRECTIVE [get_runs impl_1]] route=[get_property STEPS.ROUTE_DESIGN.ARGS.DIRECTIVE [get_runs impl_1]]"
 
 launch_runs impl_1 -to_step write_bitstream -jobs 8
 wait_on_run impl_1

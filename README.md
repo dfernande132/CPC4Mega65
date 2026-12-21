@@ -2,11 +2,7 @@ Amstrad CPC for MEGA65 (CPC4MEGA65)
 ===================================
 
 A port of the **Amstrad CPC 6128, 664, 464 and 6128+** to the **MEGA65**, built on top of the
-[MiSTer2MEGA65](https://github.com/sy2002/MiSTer2MEGA65) (M2M) framework and
-based on the
-[MiSTer-devel/Amstrad_MiSTer](https://github.com/MiSTer-devel/Amstrad_MiSTer)
-core (`T80pa` Z80 CPU, `ga40010` gate array, `UM6845R` CRTC, `YM2149` PSG,
-`i8255` PPI, `u765` uPD765 floppy controller).
+[MiSTer2MEGA65](https://github.com/sy2002/MiSTer2MEGA65) (M2M) framework and based on the [MiSTer-devel/Amstrad_MiSTer](https://github.com/MiSTer-devel/Amstrad_MiSTer) core (`T80pa` Z80 CPU, `ga40010` gate array, `UM6845R` CRTC, `YM2149` PSG, `i8255` PPI, `u765` uPD765 floppy controller).
 
 **Current status: version 1.6, for MEGA65 R3 and R6.**
 
@@ -57,7 +53,7 @@ free`. No `.DSK` file is involved. (The `Syntax error` lines above it are the
 sort of thing `GETTING-STARTED.md` exists to tell you.) On the right, CP/M Plus
 booting off a real disk - `61K TPA, 2 disc drives`.
 
-Mega Chase, a CPC+ cartridge game by @shad0wfax, running on version 1.6:
+Mega Chase, a CPC+ game by @shad0wfax, running on version 1.6:
 
 ![Mega Chase by @shad0wfax on the CPC 6128+ model](doc/demopics/cpc4mega65-3.jpg)
 
@@ -94,7 +90,7 @@ everything it needs from there:
 
 - **The ROMs are not included**: they are Amstrad firmware. They are all on
   the [CPCWiki ROM list](https://www.cpcwiki.eu/index.php/ROM_List), and the
-  system cartridge is on CPCWiki's Plus System Cartridge page. Any language
+  system cartridge is on CPCWiki's [Plus System Cartridge](https://www.cpcwiki.eu/index.php/Plus_System_Cartridge) page. Any language
   works (English, Spanish, French...). Rename the files to exactly the names
   above, in lower case; each `.rom` must be exactly 16 KB. (ROMs loaded from
   the menu may also carry a 128-byte AMSDOS header.)
@@ -346,6 +342,18 @@ the board and runs `build_core.tcl`, because the R3 and R6 projects are the
 same sources with different top-level entities and constraints. Both scripts
 find everything relative to their own location, so the repository can live in
 any folder. Clone it with its submodules (`git clone --recursive`).
+
+An implementation strategy can be passed as an argument. The R6 `.cor` of
+version 1.6 was built with Vivado's `Performance_Explore`, because with the
+default directives its timing fails by a few picoseconds:
+
+```bash
+vivado -mode batch -source CORE/build_core.tcl -tclargs Performance_Explore
+```
+
+`CORE/impl_only.tcl` re-runs only the implementation of an existing synthesis
+with another strategy (`-tclargs Performance_Explore R6`). The CHANGELOG says
+which strategy each released `.cor` used.
 
 On Windows, the QNICE firmware is assembled through WSL: the build expects an
 Ubuntu distribution with the QNICE toolchain built in

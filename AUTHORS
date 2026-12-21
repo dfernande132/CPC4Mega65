@@ -6,22 +6,32 @@ done in 2026 by Jose Daniel Fernandez Santos (dfsantos)
 https://github.com/dfernande132
 
 CoreCPC is licensed under the terms of GNU/GPL v3, for more information please read the file LICENSE
-Parts of CoreCPC are licensed under other Free-software licenses as described in the source code
+Parts of CoreCPC are licensed under other Free-software licenses, listed below for each piece
+and stated in the header of each source file. When a file header and this list disagree, the
+file header wins.
 
-CPC4MEGA65 / CoreCPC:
----------------------
+Contributors are listed from the most to the least relevant to this core.
 
-  CPC4MEGA65 is an Amstrad CPC 6128 core for the MEGA65, ported on top of
-  the MiSTer2MEGA65 framework and built on the MiSTer-devel Amstrad_MiSTer
-  core. The MEGA65-specific work in this repository - the integration
-  with MiSTer2MEGA65, the real 3.5" floppy drive subsystem (the drive
-  mechanics, the sector-by-sector link between the u765 and the
-  physical drive, formatter and disk copier, built on the floppy code
-  of the z486 core listed below) and the
-  rest of the MEGA65 port - was done by Jose Daniel Fernandez Santos
-  (dfsantos), with the assistance of Claude Code (Anthropic) as an AI
-  pair-programming tool throughout the design, debugging and
-  documentation work.
+1. CPC4MEGA65 / CoreCPC
+-----------------------
+
+  CPC4MEGA65 is an Amstrad CPC 464, 664, 6128 and 6128+ core for the
+  MEGA65, ported on top of the MiSTer2MEGA65 framework and built on the
+  MiSTer-devel Amstrad_MiSTer core. The MEGA65-specific work in this
+  repository - the integration with MiSTer2MEGA65, the real 3.5" floppy
+  drive subsystem (the drive mechanics, the sector-by-sector link between
+  the u765 and the physical drive, formatter and disk copier, built on the
+  floppy code of the z486 core listed below), the expansion ROMs, tape and
+  snapshot loaders, the CPC+ ASIC (cartridges, sprites, DMA sound, split
+  screen, raster interrupts and the 4096-colour palette), the Dandanator
+  ROM loader and the rest of the MEGA65 port - was done by Jose Daniel
+  Fernandez Santos (dfsantos), with the assistance of Claude Code
+  (Anthropic) as an AI pair-programming tool throughout the design,
+  debugging and documentation work.
+  License: GPL v3.
+
+2. The MiSTer Amstrad core
+--------------------------
 
   CPC4MEGA65 is a port of MiSTer-devel's Amstrad_MiSTer
       done by the MiSTer Development Team
@@ -29,31 +39,157 @@ CPC4MEGA65 / CoreCPC:
       Our fork, with every change documented in doc/m2m/exceptions.md:
       https://github.com/dfernande132/Amstrad_MiSTer (branch cpc4mega65)
 
-  Significant contributors to the MiSTer Amstrad core and the components
-  it is built from:
+  Authors of the MiSTer core and of the components it is built from:
 
-  * Sorgelig - the MiSTer Amstrad core, UM6845R CRTC, Amstrad MMU, and the
-    MiSTer packaging of the T80 CPU and YM2149
+  * Sorgelig (Alexey Melnikov) - the MiSTer Amstrad core, the UM6845R
+    CRTC, the Amstrad MMU, the i8255 PPI, and the MiSTer versions of the
+    T80 CPU and the YM2149
+    License: GPL v2 or later (UM6845R.v, i8255.v, Amstrad_MMU.v,
+    Amstrad_motherboard.v); BSD-style for his parts of T80 and YM2149.sv
 
   * Gyorgy Szombathelyi (gyurco) - the uPD765 floppy disk controller
-    (u765) and the GA40010 gate array implementation
+    (u765), the GA40010 gate array implementation and the TZX/CDT tape
+    player (tzxplayer.vhd)
+    License: GPL v2 or later
+
+  * Daniel Wallner, and TobiFlex - the T80 Z80-compatible CPU core
+    License: BSD-style (see the header of rtl/T80/T80.vhd)
+
+  * MikeJ - the YM2149 sound chip core
+    License: BSD-style. Its license asks that the notice is reproduced in
+    synthesized form too, so here it is, as in rtl/YM2149.sv:
+
+      Copyright (c) MikeJ - Jan 2005
+      Copyright (c) 2016-2018 Sorgelig
+      All rights reserved
+
+      Redistribution and use in source and synthezised forms, with or
+      without modification, are permitted provided that the following
+      conditions are met:
+
+      Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+
+      Redistributions in synthesized form must reproduce the above
+      copyright notice, this list of conditions and the following
+      disclaimer in the documentation and/or other materials provided with
+      the distribution.
+
+      Neither the name of the author nor the names of other contributors
+      may be used to endorse or promote products derived from this software
+      without specific prior written permission.
+
+      THIS CODE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+      IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+      TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+      PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR
+      CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+      EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+      PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+      PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+      LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+      NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+      SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+  * littlelazyexperiment (Arnaud Boyer) - the CRTC accuracy work merged
+    from MiST (R1/R4/R6/R7 handling, frame adjustment, CRTC 0 reload)
+
+  * skywalky - u765 disk-write and SD-access fixes, keyboard improvements
+
+  * Emashzed - CPC 464 mode, .SNA snapshot support and SNAC joysticks,
+    which the 464/664 models and the snapshot loader of this core follow
+
+  * albconde - the Dandanator integration in the MiSTer core and a u765
+    update
 
   * Gerald - "40010-simplified_V03.pdf", the gate array documentation the
     GA40010 implementation is based on
 
-  * Daniel Wallner and TobiFlex - the T80 Z80-compatible CPU core
+  * darfpga - the c1530 tape player whose structure tzxplayer.vhd is based on
 
-  * MikeJ - the YM2149 sound chip core
+  * Alan Steremberg, Roberto Lari and jackyangantelope - documentation and
+    framework updates of the MiSTer core
 
-  The Amstrad CPC hardware itself was designed by Amstrad plc; the CPC
-  firmware and Locomotive BASIC are the work of Locomotive Software. This
-  project reimplements the hardware only and ships no Amstrad ROMs.
+3. CPC+ (6128+) ASIC
+--------------------
 
-Other than that and my own work, CoreCPC uses:
-----------------------------------------------
+  * renaudguerin - the Plus/GX4000 fork of the MiSTer Amstrad core,
+    https://github.com/renaudguerin/Amstrad_MiSTer
+    CORE/plus/asic_unlock.v (the ASIC lock/unlock sequence detector) is
+    taken unchanged from it (commit 4933bc9a). The rest of the ASIC is our
+    own VHDL, but many of its rules (MMU and RMR2 decoding, palette, raster
+    interrupt timing, DMA and sprite details, several of them measured by
+    renaudguerin on a real 6128 Plus) were checked against that fork.
+    License: GPL, as stated in the fork's CREDITS.md (the fork has no
+    LICENSE file and does not give a version).
 
-  * MiSTer2MEGA65 by The MiSTer2MEGA65 Development Team
+  * Kevin Thacker (Arnold emulator) - the "Arnold V" specification and the
+    "Extra CPC Plus Hardware Information" notes, the main documentation of
+    the ASIC used here (facts only, no code)
+
+  * CPCWiki (https://www.cpcwiki.eu) - Plus hardware, cartridge (.CPR) and
+    system cartridge documentation (facts only, no code)
+
+  No code was taken from the parts of the renaudguerin fork that derive
+  from Longshot's CRTC Compendium (CC BY-NC-ND); only hardware behaviour is
+  used, rewritten.
+
+4. Dandanator
+-------------
+
+  * Daniel Leon "Dandare" / 12Tone - the CPC Dandanator Mini and its CPLD
+    logic (rtl/dandanator/cpc_dandanator.vhd, revision 1.8, distributed with
+    Amstrad_MiSTer). CORE/vhdl/cpc_dan.vhd is a transcription of that CPLD
+    to VHDL-2008 signals, plus our own page cache.
+    License: the original file has no license header; it is distributed as
+    part of the Amstrad_MiSTer repository, under the same terms as that core.
+
+5. MiSTer2MEGA65 framework
+--------------------------
+
+  * MiSTer2MEGA65 by The MiSTer2MEGA65 Development Team (sy2002 and
+    MJoergen)
     https://github.com/sy2002/MiSTer2MEGA65
+    License: GPL v3
+
+  * Dependent menu entries (M2M/rom/optm_deps.asm) from C64MEGA65 by sy2002
+    https://github.com/MJoergen/C64MEGA65
+    License: GPL v3
+
+  * QNICE Co-Processor and System-on-a-Chip for file operations and
+    on-screen-menu by The QNICE Development Team
+    https://github.com/sy2002/QNICE-FPGA
+    License: BSD-3-Clause
+
+  * HyperRAM controller, done by MJoergen
+    https://mjoergen.github.io/HyperRAM/
+    License: see its repository
+
+  * VGA to HDMI converter IP core, done by Adam Barnes
+    https://github.com/amb5l/tyto2
+    License: LGPL v3
+
+  * Various MEGA65 drivers taken from the MEGA65 VHDL source by Paul
+    Gardner-Stephen
+    https://github.com/MEGA65/mega65-core
+    License: LGPL v3
+
+  * AVALON SCALER used for scaling to 720p for HDMI, done by temlib.org
+    http://temlib.org/site/?page_id=10
+    License: BSD-style (see the header of M2M/vhdl/av_pipeline/ascal.vhd)
+
+  * MiSTer video helpers (scandoubler, video mixer, gamma) from the MiSTer
+    framework by Sorgelig
+    License: GPL v2 or later
+
+  * VGA Timing Generator, done by Scott Larson
+    https://www.digikey.com/eewiki/pages/viewpage.action?pageId=15925278
+
+  * Debouncer: I/O debouncing used for the joysticks, done by Scott Larson
+    https://www.digikey.com/eewiki/pages/viewpage.action?pageId=4980758
+
+6. Internal floppy drive
+------------------------
 
   * Internal floppy drive code from z486 for MEGA65 by TiwazM: the MFM data
     separator (fdd_mfm_rx.vhd, unchanged), the MFM writer (fdd_mfm_tx.vhd,
@@ -61,35 +197,19 @@ Other than that and my own work, CoreCPC uses:
     fdc_phys.vhd is based on, and the drive model used in the simulations.
     Its design is also the model for driving the drive sector by sector.
     https://github.com/TiwazM/z486MEGA65
+    License: GPL v3
 
   * Digital PLL of the MFM data separator: physical_fdd_bits from AExp by
     sy2002, which reached this core through z486
     https://github.com/sy2002/AExp
+    License: GPL v3
 
   * Megamiga by johansmolinski was a reference for the physical drive's
     mechanics (no code taken from it)
     https://github.com/johansmolinski/Megamiga
 
-  * QNICE Co-Processor and System-on-a-Chip for file operations and on-screen-menu by The QNICE Development Team
-    https://github.com/sy2002/QNICE-FPGA
-
-  * Various MEGA65 drivers taken from the MEGA65 VHDL source by Paul Gardner-Stephen
-    https://github.com/MEGA65/mega65-core
-
-  * VGA Timing Generator, done by Scott Larson
-    https://www.digikey.com/eewiki/pages/viewpage.action?pageId=15925278
-
-  * VGA to HDMI converter IP core, done by Adam Barnes
-    https://github.com/amb5l/tyto2
-
-  * AVALON SCALER used for scaling to 720p for HDMI, done by temlib.org
-    http://temlib.org/site/?page_id=10
-
-  * HyperRAM controller, done by MJoergen
-    https://mjoergen.github.io/HyperRAM/
-
-  * Debouncer: I/O debouncing used for the joysticks, done by Scott Larson
-    https://www.digikey.com/eewiki/pages/viewpage.action?pageId=4980758
+7. Fonts and tools
+------------------
 
   * Anikki-16x16 font, archived and provided by k80w
     https://github.com/k80w/consolefonts
@@ -99,3 +219,7 @@ Other than that and my own work, CoreCPC uses:
 
   * PSF font to C include file converter psftools-1.1.1 by John Elliott
     https://www.seasip.info/Unix/PSF/
+
+The Amstrad CPC hardware itself was designed by Amstrad plc; the CPC
+firmware and Locomotive BASIC are the work of Locomotive Software. This
+project reimplements the hardware only and ships no Amstrad ROMs.

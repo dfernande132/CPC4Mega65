@@ -493,7 +493,7 @@ constant OPTM_ITEMS        : string :=
    " Audio improvements\n"  &    -- 67  <- C_MENU_IMPROVE_AUDIO
    "\n"                     &    -- 68
    " Close Menu\n"          &    -- 69
-   " CPC4MEGA65 V1.5\n";         -- 69
+   " CPC4MEGA65 V1.6\n";         -- 69
 
 -- define your own constants here and choose meaningful names
 -- make sure that your first group uses the value 1 (0 means "no menu item", such as text and line),
@@ -617,7 +617,7 @@ constant OPTM_GROUPS       : OPTM_GTYPE := ( OPTM_G_TEXT + OPTM_G_HEADLINE,     
                                              OPTM_G_LINE,                              -- 68 Line
 
                                              OPTM_G_CLOSE,                             -- 69 Close Menu
-                                             OPTM_G_TEXT                               -- 70 "CPC4MEGA65 V1.5"
+                                             OPTM_G_TEXT                               -- 70 "CPC4MEGA65 V1.6"
                                            );
 
 --------------------------------------------------------------------------------------------------------------------
