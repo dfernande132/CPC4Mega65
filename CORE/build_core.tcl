@@ -242,6 +242,26 @@ open_run impl_1 -name impl_1
 set wns [get_property SLACK [get_timing_paths -delay_type max -max_paths 1 -nworst 1]]
 set whs [get_property SLACK [get_timing_paths -delay_type min -max_paths 1 -nworst 1]]
 puts "TIMING: WNS=$wns ns  WHS=$whs ns"
+
+# CPC4MEGA65 (v1.7, R9/A4-04): informes junto al build, tambien si falla el timing. Antes se
+# copiaban a mano y faltaban report_cdc y report_methodology (un CDC mal hecho no da slack
+# negativo). Van a CORE/reports/<placa>/ (en .gitignore); build_release.ps1 los copia a BUILDS.
+set rpt_dir "$core_dir/reports/$board"
+file mkdir $rpt_dir
+report_timing_summary -max_paths 10 -file "$rpt_dir/timing_summary_routed.rpt"
+report_utilization -file "$rpt_dir/utilization_placed.rpt"
+report_cdc -details -file "$rpt_dir/cdc.rpt"
+report_methodology -file "$rpt_dir/methodology.rpt"
+check_timing -file "$rpt_dir/check_timing.rpt"
+set f [open "$rpt_dir/summary.txt" w]
+puts $f "board=$board"
+puts $f "wns=$wns"
+puts $f "whs=$whs"
+puts $f "lut=[llength [get_cells -hier -quiet -filter {PRIMITIVE_GROUP == LUT}]]"
+puts $f "ramb36=[llength [get_cells -hier -quiet -filter {REF_NAME =~ RAMB36*}]]"
+puts $f "ramb18=[llength [get_cells -hier -quiet -filter {REF_NAME =~ RAMB18*}]]"
+close $f
+puts "CPC4MEGA65: informes en $rpt_dir"
 if {$wns < 0 || $whs < 0} {
     puts "RESULT=TIMING_FAILED"
     close_project

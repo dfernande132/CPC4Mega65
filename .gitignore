@@ -26,6 +26,8 @@ M2M/video_filters/*.out
 # cubre "vivado*.log/jou", y nosotros lanzamos Vivado con -log build_<algo>.log)
 CORE/build_*.log
 CORE/build_*.jou
+# v1.7 (R9): informes que escribe build_core.tcl (build_release.ps1 los copia a BUILDS)
+CORE/reports/
 
 # CPC4MEGA65 (M4054): el core MiSTer original YA es un submodulo de verdad, apuntando al fork
 # https://github.com/dfernande132/Amstrad_MiSTer rama cpc4mega65. Ver .gitmodules.

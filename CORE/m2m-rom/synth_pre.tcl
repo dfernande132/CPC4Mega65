@@ -15,6 +15,14 @@ if {![regexp {^([A-Za-z]):(.*)$} $m2m_rom_dir -> unidad resto]} {
 }
 set m2m_rom_wsl "/mnt/[string tolower $unidad]$resto"
 
+# v1.7 (R9, A4-03): la distro de WSL sale de la variable de entorno CPC4MEGA65_WSL_DISTRO
+# (por defecto "Ubuntu", la de siempre). Asi el build funciona en otra maquina sin editar nada.
+if {[info exists ::env(CPC4MEGA65_WSL_DISTRO)] && $::env(CPC4MEGA65_WSL_DISTRO) ne ""} {
+   set wsl_distro $::env(CPC4MEGA65_WSL_DISTRO)
+} else {
+   set wsl_distro Ubuntu
+}
+
 # CPC4MEGA65: Vivado corre nativo en Windows, pero qasm/qasm2rom (M2M/QNICE/tools) son
 # binarios ELF de Linux sin build para Windows, y la deteccion de SO de make_rom.sh
 # (M2M/QNICE/tools/detect.include) tampoco reconoce el $OSTYPE de MSYS/Git Bash - por eso
@@ -27,7 +35,7 @@ set m2m_rom_wsl "/mnt/[string tolower $unidad]$resto"
 # Ojo con lo que ese "2>&1" hace y lo que NO hace: suprime el pseudo-error "el hijo ha
 # escrito en stderr", nada mas. Un codigo de salida distinto de cero SIGUE reventando el
 # exec. Por eso el catch de aqui abajo sirve de algo.
-if {[catch {exec wsl.exe -d Ubuntu -- bash -c "cd \"$m2m_rom_wsl\" && ./make_rom.sh 2>&1"} salida]} {
+if {[catch {exec wsl.exe -d $wsl_distro -- bash -c "cd \"$m2m_rom_wsl\" && ./make_rom.sh 2>&1"} salida]} {
    puts $salida
    error "CPC4MEGA65: make_rom.sh ha fallado. El firmware QNICE no se ha regenerado."
 }
@@ -75,7 +83,7 @@ puts "CPC4MEGA65: firmware QNICE regenerado y al dia."
 # hace las dos cuentas de M2M/rom/options.asm con config.vhd, globals.vhd y menu.asm, y sale
 # con 1 si no cabe. Se exige un margen minimo de 32 palabras para no ir al limite. Tambien
 # cruza los C_MENU_* de menu_pkg.vhd con las marcas "<- C_MENU_*" de OPTM_ITEMS (R5).
-if {[catch {exec wsl.exe -d Ubuntu -- bash -c "cd \"$m2m_rom_wsl\" && python3 -I heap_check.py --min-margin 32 2>&1"} salida]} {
+if {[catch {exec wsl.exe -d $wsl_distro -- bash -c "cd \"$m2m_rom_wsl\" && python3 -I heap_check.py --min-margin 32 2>&1"} salida]} {
    puts $salida
    error "CPC4MEGA65: heap_check.py ha fallado: el menu no cabe en el heap del OSM o un C_MENU_* de\
  menu_pkg.vhd no apunta a su linea de OPTM_ITEMS (config.vhd). Mira la salida de arriba."
