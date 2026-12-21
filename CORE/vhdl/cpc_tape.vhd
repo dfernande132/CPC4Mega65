@@ -237,7 +237,12 @@ begin
       end if;
    end process p_qnice;
 
-   q_hr_ce         <= qnice_sel_i and qnice_ce_i and q_is_data and not q_is_csr;
+   -- v1.7 (auditoria A3-02): solo los primeros C_MAX_SIZE bytes llegan a la HyperRAM. La ventana de
+   -- datos es de 4 MB y la cinta empieza en 4 MB, asi que sin este limite los bytes de 3 a 4 MB de
+   -- una cinta demasiado grande caian en 7-8 MB (cartucho, Dandanator y cartucho de sistema) antes
+   -- de que el "Tape larger than 3 MB" la rechazase. Igual que cpc_cart.vhd (pos < C_MAX_FILE).
+   q_hr_ce         <= qnice_sel_i and qnice_ce_i and q_is_data and not q_is_csr
+                      when unsigned(qnice_addr_i(21 downto 0)) < C_MAX_SIZE else '0';
    q_hr_addr       <= std_logic_vector(("0000000000" & unsigned(qnice_addr_i(22 downto 1))) +
                                        ("0000000000" & unsigned(G_BASE_ADDRESS)));
    q_hr_byteenable <= "10" when qnice_addr_i(0) = '1' else "01";
@@ -276,7 +281,10 @@ begin
                   end if;
             end case;
          elsif q_is_data = '1' then
-            qnice_wait_o <= q_hr_wait;
+            -- v1.7 (A3-02): pasado C_MAX_SIZE no hay acceso a la HyperRAM, asi que tampoco espera
+            if unsigned(qnice_addr_i(21 downto 0)) < C_MAX_SIZE then
+               qnice_wait_o <= q_hr_wait;
+            end if;
             if qnice_addr_i(0) = '1' then
                qnice_data_o <= x"00" & q_hr_data(15 downto 8);
             else

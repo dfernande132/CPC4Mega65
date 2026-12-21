@@ -74,6 +74,13 @@
 --      cache_rd_i = '1' es una lectura del Dandanator: rom_bank_i trae el hueco y sale la BRAM
 --      tal cual, sin pasar por las copias de serie.
 --
+--   9. ROMs con la cache en uso (v1.7, auditoria A3-01). Mientras hay cartucho del CPC+ (o el
+--      modelo 6128+ con su cartucho de sistema) o ROM de Dandanator (cache_busy_i = '1'), los
+--      bancos 0..15 son huecos de la cache. Cargar ahi una ROM desde el menu machacaba un hueco
+--      sin que la cache lo supiera, y el juego seguia con datos ajenos. Ahora esa carga se
+--      rechaza entera: no se escribe nada, el CPC no se resetea y el menu da el error
+--      "Unload the cartridge first". Las ranuras 16 (OS) y 17..20 (modelos) no son cache.
+--
 -- Dominios: todo lo de QNICE va en flanco de BAJADA (contrato S73 de la Porting Guide, igual que
 -- el puerto B de las BRAMs). rom_map y loading cruzan al dominio del core con xpm_cdc.
 ----------------------------------------------------------------------------------
@@ -117,7 +124,8 @@ entity cpc_roms is
       cart_begin_i      : in  std_logic;                       -- empieza una carga
       cart_unload_i     : in  std_logic;                       -- se descarga un cartucho bueno
       cart_loading_i    : in  std_logic;                       -- carga en marcha
-      cart_plus_i       : in  std_logic                        -- hay cartucho bueno
+      cart_plus_i       : in  std_logic;                       -- hay cartucho bueno
+      cache_busy_i      : in  std_logic                        -- v1.7: cartucho o Dandanator usan los bancos 0..15
    );
 end entity cpc_roms;
 
@@ -150,11 +158,13 @@ architecture synthesis of cpc_roms is
    constant C_MAX_FILE       : natural := C_ROM_SIZE + C_HDR_SIZE;   -- 16.512
 
    constant C_ERR_TOO_BIG    : string := "ROM larger than 16 KB";
+   constant C_ERR_CACHE      : string := "Unload the cartridge first";
 
    type t_status_array is array (0 to C_SLOTS - 1) of std_logic_vector(3 downto 0);
    signal status             : t_status_array := (others => C_REQ_IDLE);
    signal too_big            : std_logic_vector(C_SLOTS - 1 downto 0) := (others => '0');
    signal present            : std_logic_vector(C_SLOTS - 1 downto 0) := (others => '0');
+   signal refused            : std_logic_vector(C_SLOTS - 1 downto 0) := (others => '0');  -- v1.7 (A3-01)
    signal file_size          : unsigned(22 downto 0) := (others => '0');
 
    signal slot               : natural range 0 to 31;
@@ -246,6 +256,7 @@ begin
    eff_offset <= offset - C_HDR_SIZE when hdr_mode = '1' and offset >= C_HDR_SIZE else offset;
 
    bram_we    <= '1' when data_wr = '1' and eff_skip = '0' and eff_offset < C_ROM_SIZE and slot < C_SLOTS
+                          and refused(slot) = '0'
                  else '0';
    upper_b_we <= bram_we when slot /= C_SLOT_OS else '0';   -- (bram_we ya exige slot < 17)
    lower_b_we <= bram_we when slot  = C_SLOT_OS else '0';
@@ -330,7 +341,16 @@ begin
             case qnice_addr_i(11 downto 0) is
                when C_CSR_STATUS =>
                   status(slot) <= qnice_data_i(3 downto 0);
-                  if qnice_data_i(3 downto 0) = C_REQ_LDNG then
+                  if qnice_data_i(3 downto 0) = C_REQ_LDNG and slot < 16 and cache_busy_i = '1' then
+                     -- v1.7 (A3-01): el banco es un hueco de la cache; no se toca nada
+                     refused(slot) <= '1';
+                  elsif refused(slot) = '1' and qnice_data_i(3 downto 0) /= C_REQ_LDNG then
+                     -- OK, ERROR o IDLE de una carga rechazada: el estado del banco no cambia
+                     if qnice_data_i(3 downto 0) /= C_REQ_OK then
+                        refused(slot) <= '0';
+                     end if;
+                  elsif qnice_data_i(3 downto 0) = C_REQ_LDNG then
+                     refused(slot) <= '0';
                      present(slot) <= '0';     -- se vuelve a poner con el primer byte
                      too_big(slot) <= '0';
                      set_dflt(slot, '0');
@@ -363,6 +383,7 @@ begin
          if qnice_rst_i = '1' then
             status     <= (others => C_REQ_IDLE);
             too_big    <= (others => '0');
+            refused    <= (others => '0');
             use_dflt   <= (others => '1');
             unload_cnt <= (others => '0');
             -- present NO se borra: las ROMs cargadas siguen ahi aunque QNICE se reinicie
@@ -383,7 +404,7 @@ begin
                when C_CSR_FS_HI   => qnice_data_o <= "000000000" & std_logic_vector(file_size(22 downto 16));
                when C_CSR_PARSEST =>
                   if status(slot) = C_REQ_OK then
-                     if too_big(slot) = '1' then
+                     if too_big(slot) = '1' or refused(slot) = '1' then
                         qnice_data_o <= x"000" & C_RESP_ERROR;
                      else
                         qnice_data_o <= x"000" & C_RESP_READY;
@@ -391,10 +412,14 @@ begin
                   else
                      qnice_data_o <= x"000" & C_RESP_IDLE;
                   end if;
-               when C_CSR_PARSEE1 => qnice_data_o <= x"000" & "000" & too_big(slot);
+               when C_CSR_PARSEE1 => qnice_data_o <= x"000" & "000" & (too_big(slot) or refused(slot));
                when others =>
                   if idx >= 16#100# and idx < 16#100# + 32 then
-                     qnice_data_o <= str2data(C_ERR_TOO_BIG, idx - 16#100#);
+                     if refused(slot) = '1' then
+                        qnice_data_o <= str2data(C_ERR_CACHE, idx - 16#100#);
+                     else
+                        qnice_data_o <= str2data(C_ERR_TOO_BIG, idx - 16#100#);
+                     end if;
                   end if;
             end case;
          elsif slot = C_SLOT_OS then
@@ -405,16 +430,21 @@ begin
       end if;
    end process p_qnice_read;
 
-   qnice_loading <= '1' when status(0)  = C_REQ_LDNG or status(1)  = C_REQ_LDNG or
-                             status(2)  = C_REQ_LDNG or status(3)  = C_REQ_LDNG or
-                             status(4)  = C_REQ_LDNG or status(5)  = C_REQ_LDNG or
-                             status(6)  = C_REQ_LDNG or status(7)  = C_REQ_LDNG or
-                             status(8)  = C_REQ_LDNG or status(9)  = C_REQ_LDNG or
-                             status(10) = C_REQ_LDNG or status(11) = C_REQ_LDNG or
-                             status(12) = C_REQ_LDNG or status(13) = C_REQ_LDNG or
-                             status(14) = C_REQ_LDNG or status(15) = C_REQ_LDNG or
-                             status(16) = C_REQ_LDNG or cart_loading_i = '1' or unload_cnt /= 0
-                    else '0';
+   -- v1.7: con un for (antes 17 comparaciones a mano). Una carga rechazada (A3-01) no resetea el CPC.
+   p_qnice_loading : process (all)
+      variable v : std_logic;
+   begin
+      v := '0';
+      for i in 0 to C_SLOTS - 1 loop
+         if status(i) = C_REQ_LDNG and refused(i) = '0' then
+            v := '1';
+         end if;
+      end loop;
+      if cart_loading_i = '1' or unload_cnt /= 0 then
+         v := '1';
+      end if;
+      qnice_loading <= v;
+   end process p_qnice_loading;
 
    ----------------------------------------------------------------------------------------------
    -- Memorias

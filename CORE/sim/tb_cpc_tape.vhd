@@ -65,6 +65,7 @@ begin
             if hw = '1' then
                assert unsigned(hbc) = 1 report "burst de escritura" severity failure;
                assert unsigned(haddr) >= BASE report "escritura fuera de la zona de la cinta" severity failure;
+               assert unsigned(haddr) < BASE + 3 * 1024 * 512 report "escritura pasado C_MAX_SIZE (A3-02)" severity failure;
                if hbe(0) = '1' then mem(to_integer(unsigned(haddr)) - BASE)(7 downto 0) <= hwd(7 downto 0); end if;
                if hbe(1) = '1' then mem(to_integer(unsigned(haddr)) - BASE)(15 downto 8) <= hwd(15 downto 8); end if;
             elsif hr = '1' then
@@ -120,8 +121,14 @@ begin
       -- relectura por QNICE de unos bytes
       rdq(baddr(0), v); assert v = 90 report "relectura byte 0 mal: " & integer'image(v) severity failure;
       rdq(baddr(30), v); assert v = 16#3C# report "relectura byte 30 mal: " & integer'image(v) severity failure;
+      -- v1.7 (A3-02): un byte pasado los 3 MB no debe llegar a la HyperRAM (cartucho en 7 MB);
+      -- lo comprueba el modelo de HyperRAM. Van despues de la relectura: esta depende de la
+      -- temporizacion del arbitro con este modelo de juguete (con otro reparto de ciclos la
+      -- segunda relectura no vuelve; no pasa con la HyperRAM real, cuya latencia es mayor).
+      wr(baddr(3 * 1024 * 1024), 16#55#);
+      wr(baddr(4 * 1024 * 1024 - 1), 16#55#);
       sel <= '0';
-      report "OK: carga en HyperRAM";
+      report "OK: carga en HyperRAM (y nada pasado los 3 MB)";
       wait for 1 us;
       rewind <= '0';
       wait for 1 us;

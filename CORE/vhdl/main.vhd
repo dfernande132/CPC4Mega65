@@ -71,6 +71,7 @@ entity main is
       qnice_cart_unload_i     : in  std_logic;
       qnice_cart_loading_i    : in  std_logic;
       qnice_cart_plus_i       : in  std_logic;
+      qnice_cart_dan_i        : in  std_logic;   -- v1.7 (A3-01): hay ROM de Dandanator
       cart_pages_i            : in  std_logic_vector(31 downto 0);
       cart_cold_i             : in  std_logic;                       -- M9203: cartucho de sistema
       cart_fill_tgl_o         : out std_logic;
@@ -313,6 +314,7 @@ signal rom_upper_q      : std_logic_vector(7 downto 0);
 
 -- CPC4MEGA65 (v1.5, M9 fase 1): CPC+ con cartucho (cpc_plus.vhd)
 signal plus_mode        : std_logic;                       -- hay cartucho .CPR: el CPC es un 6128+
+signal qnice_cache_busy : std_logic;                       -- v1.7 (A3-01)
 signal plus_unlocked    : std_logic;
 signal plus_cart_rd     : std_logic;
 signal plus_cart_page   : std_logic_vector(3 downto 0);
@@ -655,6 +657,9 @@ begin
 
    -- CPC4MEGA65 (v1.4, M6): las ROMs (baja + 16 bancos altos) y su carga desde QNICE.
    -- Sustituye a las tres BRAMs de OS, BASIC y AMSDOS que habia aqui desde M1/M2.
+   -- v1.7 (A3-01): con cartucho o Dandanator los bancos 0..15 son cache; cpc_roms rechaza ROMs ahi
+   qnice_cache_busy <= qnice_cart_plus_i or qnice_cart_dan_i;
+
    i_cpc_roms : entity work.cpc_roms
       port map (
          qnice_clk_i  => qnice_clk_i,
@@ -684,7 +689,8 @@ begin
          cart_begin_i   => qnice_cart_begin_i,
          cart_unload_i  => qnice_cart_unload_i,
          cart_loading_i => qnice_cart_loading_i,
-         cart_plus_i    => qnice_cart_plus_i
+         cart_plus_i    => qnice_cart_plus_i,
+         cache_busy_i   => qnice_cache_busy
       ); -- i_cpc_roms
 
    -- v1.5 (M9): con cartucho, el banco de la BRAM de la ROM alta es la pagina del cartucho

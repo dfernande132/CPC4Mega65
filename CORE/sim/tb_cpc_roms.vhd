@@ -39,7 +39,8 @@ begin
       lower_q_o => lq, upper_q_o => uq, rom_map_o => rmap, loading_o => loading,
       plus_o => plus,
       cart_we_i => c_we, cart_addr_i => c_addr, cart_data_i => c_data, cart_begin_i => c_begin,
-      cart_unload_i => c_unload, cart_loading_i => c_loading, cart_plus_i => c_plus);
+      cart_unload_i => c_unload, cart_loading_i => c_loading, cart_plus_i => c_plus,
+      cache_busy_i => c_plus);
 
    i_cart : entity work.cpc_cart generic map (G_BASE_ADDRESS => std_logic_vector(to_unsigned(16#380000#, 22)),
                                               G_SYS_BASE_ADDRESS => std_logic_vector(to_unsigned(16#3E0000#, 22)))
@@ -295,11 +296,21 @@ begin
          assert uq = pat(i, 61) report "cb01 mal en " & integer'image(i) severity failure;
       end loop;
       report "OK: cartucho .CPR cargado";
+      -- 11b) v1.7 (A3-01): con cartucho, una ROM en el banco 3 (hueco de la cache) se rechaza
+      --      sin tocar el hueco
+      load(3, 16384, false, 77, false);
+      check_upper(3, 63);
+      assert plus = '1' report "una ROM rechazada no deberia quitar el cartucho" severity failure;
+      report "OK: ROM rechazada con cartucho, la cache no cambia";
       -- 12) Descargar: fuera el modo Plus, y BASIC y AMSDOS vuelven a los de serie
       csel <= '1'; wr(qaddr(16#FFFF#, 0), 0); csel <= '0'; wait for 3 us;
       assert plus = '0' report "tras descargar plus_o deberia ser 0" severity failure;
       check_upper(0, 51); check_upper(7, 52);
       report "OK: descargar el cartucho restaura BASIC y AMSDOS";
+      -- 12b) v1.7 (A3-01): sin cartucho, la misma ROM ya se carga
+      load(3, 16384, false, 77, true);
+      check_upper(3, 77);
+      report "OK: sin cartucho la ROM rechazada antes ya se carga";
       -- 13) Ficheros malos: no es RIFF, y uno de mas de 1 MB
       cart_load(1, false);
       assert plus = '0' report "un .CPR malo no deberia activar el Plus" severity failure;

@@ -348,6 +348,7 @@ signal qnice_cart_begin       : std_logic;
 signal qnice_cart_unload      : std_logic;
 signal qnice_cart_loading     : std_logic;
 signal qnice_cart_plus        : std_logic;
+signal qnice_cart_dan         : std_logic;   -- v1.7 (A3-01): hay ROM de Dandanator (dominio QNICE)
 signal main_cart_pages        : std_logic_vector(31 downto 0);
 signal main_cart_fill_tgl     : std_logic;
 signal main_cart_fill_page    : std_logic_vector(4 downto 0);
@@ -594,7 +595,7 @@ begin
          unload_o             => qnice_cart_unload,
          loading_o            => qnice_cart_loading,
          plus_o               => qnice_cart_plus,
-         dan_o                => open,
+         dan_o                => qnice_cart_dan,
 
          main_clk_i           => main_clk,
          main_sys_mode_i      => main_model_plus,
@@ -778,6 +779,7 @@ begin
          qnice_cart_unload_i     => qnice_cart_unload,
          qnice_cart_loading_i    => qnice_cart_loading,
          qnice_cart_plus_i       => qnice_cart_plus,
+         qnice_cart_dan_i        => qnice_cart_dan,
          cart_pages_i            => main_cart_pages,
          cart_cold_i             => main_cart_cold,
          cart_fill_tgl_o         => main_cart_fill_tgl,
