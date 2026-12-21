@@ -32,6 +32,15 @@ Done
   versions 1-3. ROM files are `.ROM` or `.BIN`, and ROMs are remembered by
   copying them to `/cpc4mega65/romNN.rom`, not through the settings file.
   Answers issue #1. (Version 1.4.)
+- **Milestone 8 - CPC 464 and 664** and **Milestone 9 - CPC 6128+.** A
+  `Model` submenu (6128, 664, 464, 464+DDI-1, 6128 Plus) with optional
+  464/664 ROM files, and the Plus ASIC with `.CPR` cartridges up to 768 KB
+  (HyperRAM plus a 16-page cache in the expansion ROM memory), the
+  4096-colour palette, hardware sprites, split screen, fine scrolling,
+  programmable interrupts and DMA sound. Only the Plus unlock module is
+  taken from renaudguerin's fork; the rest was written from the public ASIC
+  specification. Second and third joystick buttons on the POT lines.
+  (Version 1.5.)
 
 Next
 ----
@@ -40,25 +49,11 @@ The numbering below is the only current one. `.research/PORTING-PLAN.md` is
 the original porting plan and uses an older numbering (tape there is
 "Milestone 5", model selection "Milestone 6"); it is kept as history.
 
-### Version 1.5
+### Later
 
-- **Milestone 8 - CPC 464 and 664.** Today the core is a fixed 6128. Model
-  selection means different ROMs (the ROM sets from Milestone 6), 64 KB of
-  RAM, and the 464's cassette instead of a disk drive (the tape from
-  Milestone 7). That is why it comes after both.
-- **Milestone 9 - CPC+ (6128+, 464+) and GX4000.** The Plus ASIC and its
-  cartridges. The reference is renaudguerin's Amstrad_MiSTer fork, which
-  already runs Plus and GX4000. Only its Plus modules (`rtl/plus/`) are
-  ported into this core's fork; the submodule is not rebased onto it, so
-  the disk path of Milestones 2-5 stays as it is. Its licence has to be
-  confirmed first. In phases:
-  1. `.CPR` cartridge in HyperRAM (512 KB does not fit in BRAM), Plus MMU,
-     ASIC unlock and the 12-bit palette. Done when the 6128+ boots its
-     cartridge menu.
-  2. ASIC video: hardware sprites, soft scroll, split screen and
-     programmable interrupts.
-  3. DMA sound.
-  4. GX4000 (no keyboard, no disk drive) and 464+.
+- **GX4000 and 464+ as their own models.** Their cartridges already run on
+  the 6128+ (version 1.5), so this only matters for the GX4000's lack of
+  keyboard and disc and the 464+'s 64 KB. Low priority.
 
 ### Video
 

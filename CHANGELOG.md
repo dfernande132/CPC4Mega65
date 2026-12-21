@@ -1,21 +1,26 @@
 CPC4MEGA65 Changelog
 ====================
 
-Version 1.5 (build M8001) - not released yet
---------------------------------------------
+Version 1.5 (build M9206)
+-------------------------
 
-**CPC 464 and 664.** Milestone 8, the first half of version 1.5. Both boards
-meet timing (R6 and R3) and a first test on MEGA65 hardware went well.
+**CPC 464 and 664, and the CPC 6128+ with its cartridges.** Milestones 8 and
+9. Tested on MEGA65 hardware: the 464, 664 and 6128 models, the
+`CPC 6128 Plus` model, and the cartridges Burnin' Rubber, Pang, Tintin on
+the Moon, Scramble and ALCON 2020 (512 KB). Both boards meet timing (R6 and
+R3).
 
-- New `Model` submenu: `CPC 6128` (default), `CPC 664`, `CPC 464` and
-  `CPC 464+DDI-1` (a 464 with its disc interface, so with AMSDOS). Changing
-  the model resets the CPC.
+### Models (Milestone 8)
+
+- New `Model` submenu: `CPC 6128` (default), `CPC 664`, `CPC 464`,
+  `CPC 464+DDI-1` (a 464 with its disc interface, so with AMSDOS) and
+  `CPC 6128 Plus`. Changing the model resets the CPC.
 - The 464 and 664 have 64 KB of RAM: the MMU ignores the 128 KB banking
   writes, as on the real machines.
 - Their ROMs are optional files in `/cpc4mega65/`, loaded at power-on:
   `os464.rom` + `basic464.rom` (OS and BASIC 1.0) and `os664.rom` +
   `basic664.rom`. A missing file is replaced by the 6128 one. AMSDOS is the
-  same `amsdos.rom` for every model that has a drive. They take 16 RAMB36.
+  same `amsdos.rom` for every model that has a drive.
 - Snapshots switch model on their own: byte `0x6D` of a version 2 or 3
   `.SNA` (0 = 464, 1 = 664, 2 = 6128), and any snapshot with more than 64 KB
   runs as a 6128, as in the MiSTer core. The next reset goes back to the menu
@@ -23,8 +28,65 @@ meet timing (R6 and R3) and a first test on MEGA65 hardware went well.
   ROMs loaded by hand.
 - An OS or BASIC loaded from the `ROMs` submenu still wins over the model's
   own, on any model.
-- The menu grows to 70 lines: the `m2mcfg` of 1.4 is ignored and the release
-  needs its new 70-byte `m2mcfg`.
+
+### CPC 6128+ and cartridges (Milestone 9)
+
+- New `Cartridge` line in the main menu: loads a CPC+ cartridge (`.CPR`).
+  While a cartridge is loaded the machine is a 6128+ running from it; Space
+  on the line unloads it and the menu model comes back.
+- Cartridges up to 768 KB. The whole file goes to HyperRAM and the 16 slots
+  of the expansion ROM memory act as a page cache, so loading a cartridge
+  drops ROMs 1-15 until the next power-on (BASIC and AMSDOS come back by
+  themselves). Cartridges up to 256 KB never wait; on bigger ones the CPC
+  pauses for about a third of a millisecond the first time a page that is
+  not held is used.
+- `CPC 6128 Plus` model: boots a 6128+ from its system cartridge, which the
+  core loads at power-on from `/cpc4mega65/system_plus.cpr`. The F1/F2 menu
+  starts BASIC 1.1 or Burnin' Rubber; disc and tape work as on any other
+  model. A game cartridge takes over while it is loaded. Without the file the
+  model is a plain 6128.
+- Plus ASIC: unlock sequence, cartridge ROM mapping (RMR2), the 4096-colour
+  palette, 16 hardware sprites with zoom, split screen, fine scrolling,
+  programmable raster interrupt, IM 2 vector and DMA sound on the three AY
+  channels.
+- On the MEGA65, F2, F4, F6 and F8 are Shift + F1, F3, F5 and F7; they now
+  reach the CPC as f2, f4, f6 and f8 (F2 in the 6128+ menu starts Burnin'
+  Rubber).
+- `tools/make_plus_cpr.py` builds a cartridge from separate ROMs.
+- Not modelled: the GX4000 and the 464+ as separate machines (their
+  cartridges run on the 6128+), the analogue joystick inputs.
+
+### Joysticks
+
+- A second fire button is read from pin 9 (POTX) and a third from pin 5
+  (POTY): Sega Master System / Mega Drive pads give fire 1 and fire 2
+  (`JOY(0)` = 16 and 32). The idle level is learned at power-on.
+- The README warns against plugging original Amstrad joysticks into the
+  MEGA65: their button 1 shorts +5 V to ground there.
+
+### Fixes found while testing the CPC+
+
+- The sound chip came out of reset with its keyboard port set as an output,
+  so cartridges that read the keyboard before setting it up saw every key
+  pressed (Pang stopped after the "P").
+- With the cartridge's lower ROM moved by RMR2, RAM at `&0000-&3FFF` was read
+  from the wrong address (Burnin' Rubber went black when the race started).
+- DCSR bit 7 now holds the type of the last interrupt acknowledge, so raster
+  interrupts are no longer taken for DMA ones.
+- Pages read from HyperRAM had the first byte of every 64-word burst wrong:
+  Vivado had put the burst buffer in a block RAM. ALCON froze on a red screen
+  and the `CPC 6128 Plus` model hung at power-on.
+- The last byte of the system cartridge is no longer lost during the
+  automatic load.
+
+### Settings and build
+
+- The menu grows to 71 lines: the `m2mcfg` of 1.4 is ignored and the release
+  includes a new 71-byte `m2mcfg`.
+- The tape now has 3 MB of HyperRAM (4 to 7 MB); cartridges use 7 to 8 MB.
+- Build check: synthesis stops if the QNICE firmware ROM comes out empty.
+- New testbenches: `tb_cpc_cart`, `tb_cpc_cart_chain`, `tb_cpc_plus`,
+  `tb_cpc_plus2`.
 
 Version 1.4 (build M7002)
 -------------------------
@@ -47,7 +109,7 @@ the menu. Both boards meet timing (R6 and R3).
 
 ### Tape (Milestone 7)
 
-- `Tape:` loads a `.CDT`/`.TZX` (up to 4 MB) into HyperRAM. MiSTer's
+- `Tape:` loads a `.CDT`/`.TZX` (up to 4 MB; 3 MB from M9102) into HyperRAM. MiSTer's
   `tzxplayer` plays it into the PPI, driven by the CPC's own motor relay.
   `|TAPE` then `RUN"` loads it.
 - `Tape sound` (on by default) mixes the tape signal into the audio.

@@ -60,6 +60,14 @@
 --      amsdos.rom para todos (el 664 traia la 0.5 y el 6128 la 0.7; el software no lo nota y
 --      asi no se gastan 4 RAMB36 mas).
 --
+--   7. Cartucho del CPC+ (v1.5, M9). El cartucho lo carga cpc_cart.vhd (entero a la HyperRAM)
+--      y usa la BRAM de 256 KB de la ROM alta como cache de 16 paginas: la escribe por el puerto
+--      cart_* (dominio QNICE). Mientras hay cartucho plus_o = '1' y main.vhd hace del CPC un
+--      6128+ (cpc_plus.vhd): la ROM baja y la alta salen de la cache (rom_bank_i trae el hueco,
+--      sin pasar por las copias de serie). Cargar un cartucho machaca los bancos 0..15 (decision
+--      de Dani): las ROMs 1..15 que hubiera se pierden hasta el proximo arranque, y BASIC y
+--      AMSDOS vuelven a su copia de serie. Espacio sobre la linea del cartucho lo descarga.
+--
 -- Dominios: todo lo de QNICE va en flanco de BAJADA (contrato S73 de la Porting Guide, igual que
 -- el puerto B de las BRAMs). rom_map y loading cruzan al dominio del core con xpm_cdc.
 ----------------------------------------------------------------------------------
@@ -92,7 +100,17 @@ entity cpc_roms is
       lower_q_o         : out std_logic_vector(7 downto 0);
       upper_q_o         : out std_logic_vector(7 downto 0);
       rom_map_o         : out std_logic_vector(15 downto 0);   -- bancos que existen
-      loading_o         : out std_logic                        -- '1' = carga manual en marcha: CPC en reset
+      loading_o         : out std_logic;                       -- '1' = carga manual en marcha: CPC en reset
+      plus_o            : out std_logic;                       -- v1.5 (M9): hay un cartucho .CPR cargado
+
+      -- v1.5 (M9): cpc_cart.vhd (dominio QNICE)
+      cart_we_i         : in  std_logic;
+      cart_addr_i       : in  std_logic_vector(17 downto 0);   -- hueco & desplazamiento
+      cart_data_i       : in  std_logic_vector(7 downto 0);
+      cart_begin_i      : in  std_logic;                       -- empieza una carga
+      cart_unload_i     : in  std_logic;                       -- se descarga un cartucho bueno
+      cart_loading_i    : in  std_logic;                       -- carga en marcha
+      cart_plus_i       : in  std_logic                        -- hay cartucho bueno
    );
 end entity cpc_roms;
 
@@ -185,6 +203,12 @@ architecture synthesis of cpc_roms is
    signal dflt_os_sel_q      : std_logic_vector(7 downto 0);
    signal dflt_b0_sel_q      : std_logic_vector(7 downto 0);
 
+   -- Cartucho (punto 7)
+   signal upper_b_addr       : std_logic_vector(17 downto 0);
+   signal upper_b_data       : std_logic_vector(7 downto 0);
+   signal upper_b_wen        : std_logic;
+   signal main_plus          : std_logic;
+
    pure function str2data(str : string; index : integer) return std_logic_vector is
    begin
       if index + 1 <= str'length then
@@ -202,6 +226,12 @@ begin
    offset   <= unsigned(qnice_addr_i(14 downto 0));
    data_wr  <= qnice_sel_i and qnice_ce_i and qnice_we_i and is_data;
 
+   -- v1.5 (M9): puerto B de la BRAM de la ROM alta: o una ROM suelta o la cache del cartucho
+   upper_b_addr <= cart_addr_i when cart_we_i = '1' else
+                   qnice_slot_i(3 downto 0) & std_logic_vector(eff_offset(13 downto 0));
+   upper_b_data <= cart_data_i when cart_we_i = '1' else qnice_data_i(7 downto 0);
+   upper_b_wen  <= cart_we_i or upper_b_we;
+
    -- Mientras no se ha decidido (bytes 0..68) se escribe tal cual. Con cabecera, los bytes
    -- 69..127 se descartan y del 128 en adelante van 128 posiciones mas abajo.
    eff_skip   <= '1' when hdr_mode = '1' and offset > 68 and offset < C_HDR_SIZE else '0';
@@ -209,7 +239,7 @@ begin
 
    bram_we    <= '1' when data_wr = '1' and eff_skip = '0' and eff_offset < C_ROM_SIZE and slot < C_SLOTS
                  else '0';
-   upper_b_we <= bram_we when slot /= C_SLOT_OS else '0';
+   upper_b_we <= bram_we when slot /= C_SLOT_OS else '0';   -- (bram_we ya exige slot < 17)
    lower_b_we <= bram_we when slot  = C_SLOT_OS else '0';
 
    -- v1.5 (M8): ROMs de serie de los otros modelos (ranuras 17..20)
@@ -275,6 +305,16 @@ begin
                   end if;
                end if;
             end if;
+         end if;
+
+         -- v1.5 (M9): cartucho (cpc_cart.vhd)
+         if cart_begin_i = '1' then
+            present(15 downto 0) <= (others => '0');
+            too_big(15 downto 0) <= (others => '0');
+            use_dflt(2 downto 1) <= "11";   -- BASIC y AMSDOS de serie al descargar
+         end if;
+         if cart_unload_i = '1' then
+            unload_cnt <= (others => '1');
          end if;
 
          -- CSR
@@ -365,7 +405,7 @@ begin
                              status(10) = C_REQ_LDNG or status(11) = C_REQ_LDNG or
                              status(12) = C_REQ_LDNG or status(13) = C_REQ_LDNG or
                              status(14) = C_REQ_LDNG or status(15) = C_REQ_LDNG or
-                             status(16) = C_REQ_LDNG or unload_cnt /= 0
+                             status(16) = C_REQ_LDNG or cart_loading_i = '1' or unload_cnt /= 0
                     else '0';
 
    ----------------------------------------------------------------------------------------------
@@ -409,9 +449,9 @@ begin
          q_a       => upper_act_q,
 
          clock_b   => qnice_clk_i,
-         address_b => qnice_slot_i(3 downto 0) & std_logic_vector(eff_offset(13 downto 0)),
-         data_b    => qnice_data_i(7 downto 0),
-         wren_b    => upper_b_we,
+         address_b => upper_b_addr,
+         data_b    => upper_b_data,
+         wren_b    => upper_b_wen,
          q_b       => upper_b_q
       ); -- i_rom_upper
 
@@ -490,7 +530,9 @@ begin
    dflt_b0_sel_q <= m_bas_q when m_bas_ok = '1' else dflt_b0_q;
 
    lower_q_o <= dflt_os_sel_q when main_use_dflt(0) = '1' else lower_act_q;
-   upper_q_o <= dflt_b0_sel_q when main_use_dflt(1) = '1' and main_bank_d = x"0" else
+   -- v1.5 (M9): con cartucho, la BRAM tal cual (rom_bank_i ya es la pagina del cartucho)
+   upper_q_o <= upper_act_q   when main_plus = '1' else
+                dflt_b0_sel_q when main_use_dflt(1) = '1' and main_bank_d = x"0" else
                 dflt_b7_q     when main_use_dflt(2) = '1' and main_bank_d = x"7" else
                 upper_act_q;
 
@@ -502,7 +544,7 @@ begin
 
    i_cdc_rom_map : xpm_cdc_array_single
       generic map (
-         WIDTH => 24
+         WIDTH => 25
       )
       port map (
          src_clk                => qnice_clk_i,
@@ -513,12 +555,16 @@ begin
          src_in(16)             => qnice_loading,
          src_in(19 downto 17)   => use_dflt,
          src_in(23 downto 20)   => m_present,
+         src_in(24)             => cart_plus_i,
          dest_clk               => clk_main_i,
          dest_out(15 downto 0)  => main_rom_map,
          dest_out(16)           => loading_o,
          dest_out(19 downto 17) => main_use_dflt,
-         dest_out(23 downto 20) => main_m_present
+         dest_out(23 downto 20) => main_m_present,
+         dest_out(24)           => main_plus
       ); -- i_cdc_rom_map
+
+   plus_o <= main_plus;
 
    main_present7 <= main_rom_map(7);
 

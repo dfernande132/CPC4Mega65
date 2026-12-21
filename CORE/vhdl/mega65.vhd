@@ -277,33 +277,36 @@ signal main_rst               : std_logic;
 -- linea nueva "Tape sound" (44) detras de "Swap joystick ports".
 -- v1.5 (M8): el submenu "Model" (lineas 9..17) entra delante de la disquetera: todo lo de
 -- debajo baja +9.
-constant C_MENU_MODEL_6128     : natural := 12;    -- radio: modelo (por defecto)
-constant C_MENU_MODEL_664      : natural := 13;
-constant C_MENU_MODEL_464      : natural := 14;
-constant C_MENU_MODEL_464DDI   : natural := 15;    -- 464 con la disquetera DDI-1 (AMSDOS)
-constant C_MENU_FLOPPY_OFF     : natural := 21;    -- radio: la disquetera no se usa
-constant C_MENU_FLOPPY_A       : natural := 22;
-constant C_MENU_FLOPPY_B       : natural := 23;
-constant C_MENU_FLOPPY_FMT     : natural := 25;
-constant C_MENU_FLOPPY_COPY    : natural := 26;   -- M4034: copiar la imagen de la OTRA unidad al disquete
+-- v1.5 (M9): la linea "Cartridge:%s" (8) entra detras de Snapshot: todo lo de debajo +1.
+constant C_MENU_MODEL_6128     : natural := 13;    -- radio: modelo (por defecto)
+constant C_MENU_MODEL_664      : natural := 14;
+constant C_MENU_MODEL_464      : natural := 15;
+constant C_MENU_MODEL_464DDI   : natural := 16;    -- 464 con la disquetera DDI-1 (AMSDOS)
+-- M9203: "CPC 6128 Plus" ocupa la linea 17, que era una linea en blanco: nada se mueve.
+constant C_MENU_MODEL_PLUS     : natural := 17;
+constant C_MENU_FLOPPY_OFF     : natural := 22;    -- radio: la disquetera no se usa
+constant C_MENU_FLOPPY_A       : natural := 23;
+constant C_MENU_FLOPPY_B       : natural := 24;
+constant C_MENU_FLOPPY_FMT     : natural := 26;
+constant C_MENU_FLOPPY_COPY    : natural := 27;   -- M4034: copiar la imagen de la OTRA unidad al disquete
 -- M5101 (v1.2): fuera C_MENU_FLOPPY_DUMP (y su linea, 17, con el separador): todo lo que venia
 -- detras baja 2. La linea 35 nueva es solo texto (la version) y no tiene constante.
-constant C_MENU_FLIP_JOYS      : natural := 52;
-constant C_MENU_TAPE_SOUND     : natural := 53;   -- v1.4
-constant C_MENU_HDMI_16_9_50   : natural := 58;
-constant C_MENU_HDMI_4_3_50    : natural := 59;
-constant C_MENU_HDMI_5_4_50    : natural := 60;
-constant C_MENU_CRT_EMULATION  : natural := 64;
-constant C_MENU_HDMI_ZOOM      : natural := 65;
-constant C_MENU_IMPROVE_AUDIO  : natural := 66;
+constant C_MENU_FLIP_JOYS      : natural := 53;
+constant C_MENU_TAPE_SOUND     : natural := 54;   -- v1.4
+constant C_MENU_HDMI_16_9_50   : natural := 59;
+constant C_MENU_HDMI_4_3_50    : natural := 60;
+constant C_MENU_HDMI_5_4_50    : natural := 61;
+constant C_MENU_CRT_EMULATION  : natural := 65;
+constant C_MENU_HDMI_ZOOM      : natural := 66;
+constant C_MENU_IMPROVE_AUDIO  : natural := 67;
 -- M5013: MENU 1.1. OPTM_SIZE 37. Desaparecen "Read disk now", "WRITE BACK TO DISK", "Auto
 -- write-back" y el submenu de pruebas de M5. El firmware (m2m-rom.asm) todavia referencia
 -- CPC_OSM_FLOPPY_TEST y CPC_OSM_FLOPPY_WB, que make_rom.sh genera a partir de ESTAS constantes:
 -- se dejan como ALIAS de FMT y COPY, para que desmarcar "la accion que ya no existe" sea
 -- desmarcar una que si existe y no haga dano (nunca se activan: ningun bit del core las pone).
 -- NO LEER con main_osm_control_i: valen lo mismo que FMT/COPY.
-constant C_MENU_FLOPPY_TEST    : natural := 25;   -- alias de FMT (solo para el firmware)
-constant C_MENU_FLOPPY_WB      : natural := 26;   -- alias de COPY (solo para el firmware)
+constant C_MENU_FLOPPY_TEST    : natural := 26;   -- alias de FMT (solo para el firmware)
+constant C_MENU_FLOPPY_WB      : natural := 27;   -- alias de COPY (solo para el firmware)
 
 ---------------------------------------------------------------------------------------------
 -- CPC4MEGA65 v1.4: ROMs (M6), snapshot y cinta (M7)
@@ -314,6 +317,9 @@ constant C_MENU_FLOPPY_WB      : natural := 26;   -- alias de COPY (solo para el
 signal qnice_rom_sel          : std_logic;
 signal qnice_rom_slot         : std_logic_vector(4 downto 0);
 signal main_model             : std_logic_vector(1 downto 0);   -- v1.5 (M8)
+signal main_model_plus        : std_logic;                      -- M9203: "CPC 6128 Plus" (6128 + cartucho de sistema)
+signal main_cart_cold         : std_logic;
+signal qnice_syscart_sel      : std_logic;
 signal qnice_rom_data         : std_logic_vector(15 downto 0);
 
 signal qnice_sna_sel          : std_logic;
@@ -328,6 +334,47 @@ signal main_tape_read         : std_logic;
 signal main_tape_running      : std_logic;
 signal main_tape_motor        : std_logic;
 signal main_tape_rewind       : std_logic;
+
+-- CPC4MEGA65 v1.5 (M9): cartucho .CPR (cpc_cart.vhd) y arbitro de la HyperRAM con la cinta
+signal qnice_cart_sel         : std_logic;
+signal qnice_cart_data        : std_logic_vector(15 downto 0);
+signal qnice_cart_wait        : std_logic;
+signal qnice_cart_we          : std_logic;
+signal qnice_cart_addr        : std_logic_vector(17 downto 0);
+signal qnice_cart_wdata       : std_logic_vector(7 downto 0);
+signal qnice_cart_begin       : std_logic;
+signal qnice_cart_unload      : std_logic;
+signal qnice_cart_loading     : std_logic;
+signal qnice_cart_plus        : std_logic;
+signal main_cart_pages        : std_logic_vector(31 downto 0);
+signal main_cart_fill_tgl     : std_logic;
+signal main_cart_fill_page    : std_logic_vector(4 downto 0);
+signal main_cart_fill_slot    : std_logic_vector(3 downto 0);
+signal main_cart_fill_done    : std_logic;
+signal main_pot1_x_sel        : std_logic_vector(7 downto 0);
+signal main_pot1_y_sel        : std_logic_vector(7 downto 0);
+signal main_pot2_x_sel        : std_logic_vector(7 downto 0);
+signal main_pot2_y_sel        : std_logic_vector(7 downto 0);
+
+signal hr_tape_write          : std_logic;
+signal hr_tape_read           : std_logic;
+signal hr_tape_address        : std_logic_vector(31 downto 0);
+signal hr_tape_writedata      : std_logic_vector(15 downto 0);
+signal hr_tape_byteenable     : std_logic_vector(1 downto 0);
+signal hr_tape_burstcount     : std_logic_vector(7 downto 0);
+signal hr_tape_readdata       : std_logic_vector(15 downto 0);
+signal hr_tape_readdatavalid  : std_logic;
+signal hr_tape_waitrequest    : std_logic;
+
+signal hr_cart_write          : std_logic;
+signal hr_cart_read           : std_logic;
+signal hr_cart_address        : std_logic_vector(31 downto 0);
+signal hr_cart_writedata      : std_logic_vector(15 downto 0);
+signal hr_cart_byteenable     : std_logic_vector(1 downto 0);
+signal hr_cart_burstcount     : std_logic_vector(7 downto 0);
+signal hr_cart_readdata       : std_logic_vector(15 downto 0);
+signal hr_cart_readdatavalid  : std_logic;
+signal hr_cart_waitrequest    : std_logic;
 
 ---------------------------------------------------------------------------------------------
 -- CPC4MEGA65 M2: disquetera .DSK/EDSK (vdrives + buffers de imagen + lado SD del u765)
@@ -471,9 +518,9 @@ signal qnice_sd_buff_din_arr  : vd_vec_array(C_VDNUM - 1 downto 0)(DW downto 0);
 begin
 
    ---------------------------------------------------------------------------------------------
-   -- CPC4MEGA65 v1.4 (M7): casete. La imagen .CDT entera va a la HyperRAM (hasta 4 MB, a
-   -- partir de C_HMAP_TAPE) y tzxplayer la lee de ahi byte a byte. Es el unico usuario del
-   -- puerto hr_core_* del framework.
+   -- CPC4MEGA65 v1.4 (M7): casete. La imagen .CDT entera va a la HyperRAM (hasta 3 MB, a
+   -- partir de C_HMAP_TAPE) y tzxplayer la lee de ahi byte a byte. Desde v1.5 (M9) comparte el
+   -- puerto hr_core_* del framework con el cartucho (i_hr_core_arbit).
    ---------------------------------------------------------------------------------------------
 
    -- La cinta se rebobina con cualquier reset del CPC (igual que en MiSTer, donde el reset
@@ -504,16 +551,107 @@ begin
 
          hr_clk_i             => hr_clk_i,
          hr_rst_i             => hr_rst_i,
-         hr_write_o           => hr_core_write_o,
-         hr_read_o            => hr_core_read_o,
-         hr_address_o         => hr_core_address_o,
-         hr_writedata_o       => hr_core_writedata_o,
-         hr_byteenable_o      => hr_core_byteenable_o,
-         hr_burstcount_o      => hr_core_burstcount_o,
-         hr_readdata_i        => hr_core_readdata_i,
-         hr_readdatavalid_i   => hr_core_readdatavalid_i,
-         hr_waitrequest_i     => hr_core_waitrequest_i
+         hr_write_o           => hr_tape_write,
+         hr_read_o            => hr_tape_read,
+         hr_address_o         => hr_tape_address,
+         hr_writedata_o       => hr_tape_writedata,
+         hr_byteenable_o      => hr_tape_byteenable,
+         hr_burstcount_o      => hr_tape_burstcount,
+         hr_readdata_i        => hr_tape_readdata,
+         hr_readdatavalid_i   => hr_tape_readdatavalid,
+         hr_waitrequest_i     => hr_tape_waitrequest
       ); -- i_cpc_tape
+
+   ---------------------------------------------------------------------------------------------
+   -- CPC4MEGA65 v1.5 (M9): cartucho .CPR del CPC+. El fichero entero (hasta 1 MB, 32 paginas
+   -- de 16 KB mas cabeceras) va a la HyperRAM a partir de 7 MB (C_HMAP_CART) y las 16 ranuras
+   -- de la BRAM de los bancos de ROM hacen de cache de paginas (ver cpc_plus.vhd).
+   ---------------------------------------------------------------------------------------------
+   i_cpc_cart : entity work.cpc_cart
+      generic map (
+         G_BASE_ADDRESS     => C_HMAP_CART(9 downto 0) & x"000",
+         G_SYS_BASE_ADDRESS => C_HMAP_SYSCART(9 downto 0) & x"000"
+      )
+      port map (
+         qnice_clk_i          => qnice_clk_i,
+         qnice_rst_i          => qnice_rst_i,
+         qnice_sel_i          => qnice_cart_sel,
+         qnice_sys_sel_i      => qnice_syscart_sel,
+         qnice_addr_i         => qnice_dev_addr_i,
+         qnice_data_i         => qnice_dev_data_i,
+         qnice_ce_i           => qnice_dev_ce_i,
+         qnice_we_i           => qnice_dev_we_i,
+         qnice_data_o         => qnice_cart_data,
+         qnice_wait_o         => qnice_cart_wait,
+
+         bram_we_o            => qnice_cart_we,
+         bram_addr_o          => qnice_cart_addr,
+         bram_data_o          => qnice_cart_wdata,
+         begin_o              => qnice_cart_begin,
+         unload_o             => qnice_cart_unload,
+         loading_o            => qnice_cart_loading,
+         plus_o               => qnice_cart_plus,
+
+         main_clk_i           => main_clk,
+         main_sys_mode_i      => main_model_plus,
+         main_pages_o         => main_cart_pages,
+         main_cold_o          => main_cart_cold,
+         main_fill_tgl_i      => main_cart_fill_tgl,
+         main_fill_page_i     => main_cart_fill_page,
+         main_fill_slot_i     => main_cart_fill_slot,
+         main_fill_done_o     => main_cart_fill_done,
+
+         hr_clk_i             => hr_clk_i,
+         hr_rst_i             => hr_rst_i,
+         hr_write_o           => hr_cart_write,
+         hr_read_o            => hr_cart_read,
+         hr_address_o         => hr_cart_address,
+         hr_writedata_o       => hr_cart_writedata,
+         hr_byteenable_o      => hr_cart_byteenable,
+         hr_burstcount_o      => hr_cart_burstcount,
+         hr_readdata_i        => hr_cart_readdata,
+         hr_readdatavalid_i   => hr_cart_readdatavalid,
+         hr_waitrequest_i     => hr_cart_waitrequest
+      ); -- i_cpc_cart
+
+   -- La cinta y el cartucho comparten el puerto hr_core_* del framework
+   i_hr_core_arbit : entity work.avm_arbit
+      generic map (
+         G_PREFER_SWAP  => false,
+         G_ADDRESS_SIZE => 32,
+         G_DATA_SIZE    => 16
+      )
+      port map (
+         clk_i                  => hr_clk_i,
+         rst_i                  => hr_rst_i,
+         s0_avm_write_i         => hr_tape_write,
+         s0_avm_read_i          => hr_tape_read,
+         s0_avm_address_i       => hr_tape_address,
+         s0_avm_writedata_i     => hr_tape_writedata,
+         s0_avm_byteenable_i    => hr_tape_byteenable,
+         s0_avm_burstcount_i    => hr_tape_burstcount,
+         s0_avm_readdata_o      => hr_tape_readdata,
+         s0_avm_readdatavalid_o => hr_tape_readdatavalid,
+         s0_avm_waitrequest_o   => hr_tape_waitrequest,
+         s1_avm_write_i         => hr_cart_write,
+         s1_avm_read_i          => hr_cart_read,
+         s1_avm_address_i       => hr_cart_address,
+         s1_avm_writedata_i     => hr_cart_writedata,
+         s1_avm_byteenable_i    => hr_cart_byteenable,
+         s1_avm_burstcount_i    => hr_cart_burstcount,
+         s1_avm_readdata_o      => hr_cart_readdata,
+         s1_avm_readdatavalid_o => hr_cart_readdatavalid,
+         s1_avm_waitrequest_o   => hr_cart_waitrequest,
+         m_avm_write_o          => hr_core_write_o,
+         m_avm_read_o           => hr_core_read_o,
+         m_avm_address_o        => hr_core_address_o,
+         m_avm_writedata_o      => hr_core_writedata_o,
+         m_avm_byteenable_o     => hr_core_byteenable_o,
+         m_avm_burstcount_o     => hr_core_burstcount_o,
+         m_avm_readdata_i       => hr_core_readdata_i,
+         m_avm_readdatavalid_i  => hr_core_readdatavalid_i,
+         m_avm_waitrequest_i    => hr_core_waitrequest_i
+      ); -- i_hr_core_arbit
 
    -- Tristate all expansion port drivers that we can directly control
    -- @TODO: As soon as we support modules that can act as busmaster, we need to become more flexible here
@@ -590,6 +728,12 @@ begin
    main_power_led_col_o <= x"0000FF" when main_reset_m2m_i else x"00FF00";
 
    -- main.vhd contains the actual MiSTer core
+   -- CPC4MEGA65 v1.5 (M9): POT de cada puerto, intercambiados con "Flip joystick ports"
+   main_pot1_x_sel <= main_pot2_x_i when main_osm_control_i(C_MENU_FLIP_JOYS) = '1' else main_pot1_x_i;
+   main_pot1_y_sel <= main_pot2_y_i when main_osm_control_i(C_MENU_FLIP_JOYS) = '1' else main_pot1_y_i;
+   main_pot2_x_sel <= main_pot1_x_i when main_osm_control_i(C_MENU_FLIP_JOYS) = '1' else main_pot2_x_i;
+   main_pot2_y_sel <= main_pot1_y_i when main_osm_control_i(C_MENU_FLIP_JOYS) = '1' else main_pot2_y_i;
+
    i_main : entity work.main
       generic map (
          G_VDNUM              => C_VDNUM,
@@ -620,6 +764,21 @@ begin
          tape_running_i          => main_tape_running,
          tape_sound_i            => main_osm_control_i(C_MENU_TAPE_SOUND),
          tape_motor_o            => main_tape_motor,
+
+         -- CPC4MEGA65 v1.5 (M9): cartucho .CPR (el cargador es i_cpc_cart, aqui arriba)
+         qnice_cart_we_i         => qnice_cart_we,
+         qnice_cart_addr_i       => qnice_cart_addr,
+         qnice_cart_data_i       => qnice_cart_wdata,
+         qnice_cart_begin_i      => qnice_cart_begin,
+         qnice_cart_unload_i     => qnice_cart_unload,
+         qnice_cart_loading_i    => qnice_cart_loading,
+         qnice_cart_plus_i       => qnice_cart_plus,
+         cart_pages_i            => main_cart_pages,
+         cart_cold_i             => main_cart_cold,
+         cart_fill_tgl_o         => main_cart_fill_tgl,
+         cart_fill_page_o        => main_cart_fill_page,
+         cart_fill_slot_o        => main_cart_fill_slot,
+         cart_fill_done_i        => main_cart_fill_done,
 
          -- CPC4MEGA65 v1.5 (M8): modelo (radio del submenu "Model")
          model_i                 => main_model,
@@ -741,10 +900,12 @@ begin
          joy_2_right_n_i      => main_joy_2_right_n_i,
          joy_2_fire_n_i       => main_joy_2_fire_n_i,
 
-         pot1_x_i             => main_pot1_x_i,
-         pot1_y_i             => main_pot1_y_i,
-         pot2_x_i             => main_pot2_x_i,
-         pot2_y_i             => main_pot2_y_i
+         -- CPC4MEGA65 v1.5 (M9): las lineas POT llevan los botones 2 y 3 (main.vhd). El framework
+         -- intercambia los joysticks con "Flip joystick ports" pero no los POT: se hace aqui.
+         pot1_x_i             => main_pot1_x_sel,
+         pot1_y_i             => main_pot1_y_sel,
+         pot2_x_i             => main_pot2_x_sel,
+         pot2_y_i             => main_pot2_y_sel
       ); -- i_main
 
    ---------------------------------------------------------------------------------------------
@@ -818,6 +979,8 @@ begin
    ---------------------------------------------------------------------------------------------
 
    -- CPC4MEGA65 v1.5 (M8): modelo elegido en el submenu "Model" (radio)
+   -- M9203: el 6128 Plus es un 6128 ("00") con el cartucho de sistema (cpc_cart.vhd)
+   main_model_plus <= main_osm_control_i(C_MENU_MODEL_PLUS);
    main_model <= "01" when main_osm_control_i(C_MENU_MODEL_664)    = '1' else
                  "10" when main_osm_control_i(C_MENU_MODEL_464)    = '1' else
                  "11" when main_osm_control_i(C_MENU_MODEL_464DDI) = '1' else
@@ -833,6 +996,8 @@ begin
       qnice_rom_slot       <= (others => '0');
       qnice_sna_sel        <= '0';
       qnice_tape_sel       <= '0';
+      qnice_cart_sel       <= '0';
+      qnice_syscart_sel    <= '0';
 
       qnice_vd_ce          <= '0';
       qnice_vd_we          <= '0';
@@ -867,6 +1032,18 @@ begin
             qnice_dev_data_o     <= qnice_rom_data;
 
          -- CPC4MEGA65 v1.4 (M7): snapshot .SNA, directo a la RAM del CPC (cpc_sna.vhd)
+         -- CPC4MEGA65 v1.5 (M9): cartucho .CPR del CPC+, a la HyperRAM (cpc_cart.vhd)
+         when C_DEV_CPC_CART =>
+            qnice_cart_sel       <= '1';
+            qnice_dev_data_o     <= qnice_cart_data;
+            qnice_dev_wait_o     <= qnice_cart_wait;
+
+         -- M9203: cartucho de sistema del 6128 Plus (carga automatica), mismo cpc_cart.vhd
+         when C_DEV_CPC_SYSCART =>
+            qnice_syscart_sel    <= '1';
+            qnice_dev_data_o     <= qnice_cart_data;
+            qnice_dev_wait_o     <= qnice_cart_wait;
+
          when C_DEV_CPC_SNA =>
             qnice_sna_sel        <= '1';
             qnice_dev_data_o     <= qnice_sna_data;

@@ -16,7 +16,7 @@ Tape
 ----
 
 `Tape:` in the main menu loads a `.CDT` file (a `.TZX` works too: it is the same
-format) into the MEGA65's HyperRAM. Up to 4 MB, which is far more than any CPC
+format) into the MEGA65's HyperRAM. Up to 3 MB, which is far more than any CPC
 tape.
 
 Loading the file does not start it. On the 6128 the cassette is not the default
@@ -69,8 +69,9 @@ Models
 ------
 
 The `Model` submenu turns the core into a `CPC 6128` (the default), a
-`CPC 664`, a `CPC 464`, or a `CPC 464+DDI-1` (a 464 with Amstrad's disc
-interface). Changing it resets the CPC.
+`CPC 664`, a `CPC 464`, a `CPC 464+DDI-1` (a 464 with Amstrad's disc
+interface) or a `CPC 6128 Plus` (see *CPC+ cartridges* below). Changing it
+resets the CPC.
 
 - The 464 and 664 have 64 KB of RAM. Programs that need 128 KB only work on
   the 6128.
@@ -131,6 +132,45 @@ remove it (rename or delete the file on the SD card instead).
 Settings file
 -------------
 
-The menu grew from 36 to 61 lines, so a settings file from 1.2 or older is not
-used by 1.4 (the framework only accepts a file of the exact size). The core
-starts with its defaults, and the release includes a new `m2mcfg`.
+The menu grew to 71 lines in 1.5 (61 in 1.4), so a settings file from an older
+version is not used (the framework only accepts a file of the exact size). The
+core starts with its defaults; copy the new `m2mcfg` that comes with the
+release.
+
+## CPC+ cartridges (`.CPR`)
+
+Version 1.5 adds the `Cartridge` line to the main menu. A CPC+ has no ROMs
+of its own: its firmware, BASIC and AMSDOS live on the cartridge. While a
+cartridge is loaded the core is a CPC 6128+; Space on the line unloads it
+and the machine goes back to the model chosen in the `Model` submenu.
+
+- Cartridges up to 768 KB are supported. The file goes to HyperRAM and the
+  memory of the expansion ROMs holds the 16 pages in use, so after loading
+  one, ROMs 1-15 are gone until the next power-on (BASIC and AMSDOS come
+  back by themselves). Cartridges up to 256 KB always run at full speed.
+  On bigger ones, the first time the game switches to a page that is not
+  held, the CPC pauses for about a third of a millisecond while it is
+  copied.
+- **`CPC 6128 Plus` model**: copy the system cartridge (the
+  128 KB `.cpr` from CPCWiki's Plus System Cartridge page) to the SD card as
+  `/cpc4mega65/system_plus.cpr`. The core loads it at power-on, and choosing
+  `CPC 6128 Plus` in the `Model` submenu turns the machine into a 6128+
+  running from it, with disc and tape, for typing programs or loading them
+  from disc. A game cartridge loaded from the `Cartridge` line takes over
+  while it is loaded; unloading it goes back to the system cartridge. If the
+  file is missing, the model behaves as a plain 6128. The system cartridge
+  is kept apart from game cartridges in its own 256 KB of HyperRAM.
+- You can also load the system cartridge by hand from the `Cartridge` line. The F1/F2 start-up menu
+  is in its page 3, inside the Plus version of AMSDOS (v0.7), and Burnin'
+  Rubber is in pages 2 and 4-7. `tools/make_plus_cpr.py` can build a
+  cartridge from separate ROMs, but with the 6128's AMSDOS in page 3 there
+  is no menu and the machine boots straight into the disc.
+- Hardware sprites, split screen, fine scrolling, programmable raster
+  interrupts and DMA sound are supported. The GX4000 and the 464+ are not
+  separate models: their cartridges run on the 6128+.
+- Two-button joysticks: button 2 is read from pin 9 (POTX) and button 3
+  from pin 5 (POTY). Plug the joystick in before switching on: the core
+  learns the idle level of those lines at power-on. Never plug in an
+  original Amstrad joystick: see the Joysticks section of the README.
+- On the MEGA65, F2, F4, F6 and F8 are Shift + F1, F3, F5 and F7. F2 in
+  the 6128+ start-up menu starts Burnin' Rubber.
