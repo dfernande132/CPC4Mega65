@@ -15,8 +15,8 @@ it:
 | File | Size | What it is |
 |---|---|---|
 | `os6128.rom` | 16 KB | the CPC 6128 firmware   (English, French, Spanish...) |
-| `basic6128.rom` | 16 KB | Locomotive BASIC 1.1 (English, French o Spanish) |
-| `amsdos.rom` | 16 KB | AMSDOS 0.5 , the disk extension |
+| `basic6128.rom` | 16 KB | Locomotive BASIC 1.1 (English, French or Spanish) |
+| `amsdos.rom` | 16 KB | AMSDOS 0.5, the disk extension |
 
 **Where to get them:** https://www.cpcwiki.eu/index.php/ROM_List
 
@@ -46,8 +46,25 @@ SD card, then in the core's Options menu (the **Help** key) choose
 **Where to find `.DSK` files:** https://archive.org/download/AmstradCPCGameCollectionByGhostware
 
 The core also plays **`.CDT`** tapes (menu `Tape:`, then type `|TAPE` and
-`RUN"`) and starts **`.SNA`** snapshots instantly (menu `Snapshot:`). See
-`MANUAL-roms-tape-snapshots.md`.
+`RUN"`) and starts **`.SNA`** snapshots instantly (menu `Snapshot:`).
+
+Two kinds of cartridge load from the menu too:
+
+- **CPC+ cartridges** (`.CPR`), menu `Cartridge:`. The CPC turns into a
+  6128+ and the game starts by itself. Space on the line unloads it.
+- **Dandanator ROMs** (`.ROM` or `.BIN`, version 1.6), menu `Dandanator:`.
+  The CPC resets into the Dandanator menu. Space on the line unloads it.
+
+All of this is explained in `MANUAL-roms-tape-snapshots.md`.
+
+**Choosing the machine:** the `Model` submenu switches between CPC 6128 (the
+default), 664, 464, 464+DDI-1 and 6128 Plus. Changing it resets the CPC.
+Snapshots pick their own model, so you rarely need to touch it.
+
+**TRAP — never plug an original Amstrad joystick straight into the MEGA65.**
+Amstrad wired the port differently and fire button 1 shorts +5 V to ground.
+Use an Atari/Commodore joystick or a Sega Master System / Mega Drive pad,
+plugged in before you switch on. The README explains why.
 
 ---
 

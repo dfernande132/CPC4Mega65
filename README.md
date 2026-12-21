@@ -10,11 +10,24 @@ core (`T80pa` Z80 CPU, `ga40010` gate array, `UM6845R` CRTC, `YM2149` PSG,
 
 **Current status: version 1.6, for MEGA65 R3 and R6.**
 
-The CPC 6128 boots end-to-end on real MEGA65 hardware with working keyboard,
-video, sound, joystick, two `.DSK` disk drives, `.CDT` tapes, `.SNA` snapshots
-and expansion ROMs. Version 1.5 adds the 464 and 664, and the CPC 6128+ with
-its `.CPR` cartridges. Version 1.6 adds Dandanator ROMs. What makes this port
-unusual is that **the MEGA65's internal 3.5" floppy drive works as a real CPC
+With version 1.6 the core is a whole family of Amstrad machines, tested on
+real MEGA65 hardware:
+
+- **Four models**: CPC 6128, 664, 464 (with or without its disc interface)
+  and the CPC 6128+.
+- **CPC+ cartridges** (`.CPR`, up to 768 KB) with the full Plus ASIC: 4096
+  colours, hardware sprites, split screen, fine scrolling, programmable
+  interrupts and DMA sound. Burnin' Rubber, Pang, Tintin on the Moon,
+  Scramble, ALCON 2020, Mega Chase and Sonic the Hedgehog run.
+- **Dandanator ROMs** (`.ROM`/`.BIN`, up to 512 KB), such as Los Amores de
+  Brunilda and The Sword of Ianna.
+- **Disks, tapes and snapshots**: two `.DSK`/EDSK drives, `.CDT` tapes at
+  real speed, `.SNA` snapshots that pick their own model.
+- **Expansion ROMs**: the OS and all 16 upper ROM banks, from the menu or at
+  power-on.
+- **The MEGA65's own floppy drive as a real CPC drive.**
+
+What makes this port unusual is that **the MEGA65's internal 3.5" floppy drive works as a real CPC
 drive**. Since version 1.2 it is a drive in the literal sense: the CPC's disk
 controller asks it for each sector as it needs it, and every write is on the
 disk before the command finishes. There is no pre-read, no copy of the disk in
@@ -43,6 +56,10 @@ free`. No `.DSK` file is involved. (The `Syntax error` lines above it are the
 `|` character being typed wrong; on a CPC it is SHIFT + @, which is exactly the
 sort of thing `GETTING-STARTED.md` exists to tell you.) On the right, CP/M Plus
 booting off a real disk - `61K TPA, 2 disc drives`.
+
+Mega Chase, a CPC+ cartridge game by @shad0wfax, running on version 1.6:
+
+![Mega Chase by @shad0wfax on the CPC 6128+ model](doc/demopics/cpc4mega65-3.jpg)
 
 Installation
 ------------
@@ -144,7 +161,8 @@ Feature overview
   palette, hardware sprites, split screen, fine scrolling, programmable
   interrupts and DMA sound. With the system cartridge on the SD card as
   `/cpc4mega65/system_plus.cpr`, the `CPC 6128 Plus` model boots to the
-  6128+ menu (BASIC 1.1 or Burnin' Rubber).
+  6128+ menu (BASIC 1.1 or Burnin' Rubber). Version 1.6 fixes the DMA and
+  vertical scroll details that Sonic the Hedgehog depends on.
 - **Dandanator ROMs** (1.6): the `Dandanator` line loads the ROM of a CPC
   Dandanator Mini (`.ROM` or `.BIN`, up to 512 KB), such as Los Amores de
   Brunilda or The Sword of Ianna. The CPC resets and starts the Dandanator
@@ -158,6 +176,21 @@ Feature overview
 - **Audio**: audio improvement filter.
 - **Settings**: remembered across power cycles, with one deliberate exception
   (see "Actions are never remembered" below).
+
+Version history
+---------------
+
+Each version adds to the previous one; nothing has been taken away. The
+[changelog](CHANGELOG.md) has the details.
+
+| Version | Date | What it added |
+|---|---|---|
+| **1.6** | | Dandanator ROMs (CPC Dandanator Mini, up to 512 KB). CPC+ fixes for Sonic the Hedgehog: DMA `PAUSE`, combined DMA opcodes, vertical fine scroll. |
+| **1.5** | | Model selector: CPC 464, 464+DDI-1, 664, 6128 and 6128+. CPC+ cartridges up to 768 KB with the Plus ASIC. Second and third joystick buttons. |
+| **1.4** | 2026-12-15 | Expansion ROMs (OS and 16 upper banks, from the menu or at power-on), `.CDT` tapes at real speed, `.SNA` snapshots. |
+| **1.2** | 2026-12-12 | The internal floppy drive becomes a real-time CPC drive: each sector is read and written as the CPC asks for it, with no copy in memory. |
+| **1.0.1** | 2026-10-05 | Fix: the 6128 had 192 KB instead of 128 KB, which hung CPC diagnostic programs. |
+| **1.0** | 2026-09-22 | First release: CPC 6128, `.DSK` drives, joystick, and the internal floppy drive able to read, format and write CPC disks. |
 
 Joysticks
 ---------
@@ -264,6 +297,8 @@ a flux-level copier and is on the roadmap.
 - **The 464 and 664 need their own ROM files** on the SD card (`os464.rom`,
   `basic464.rom`, `os664.rom`, `basic664.rom`); without them they start with
   the 6128 ROMs, and snapshots taken on a 464 or 664 mostly reset the CPC.
+- **Dandanator ROMs are read-only.** Games that save to the Dandanator's
+  EEPROM (high scores, saved games) don't keep what they save.
 - **The GX4000 and the 464+ are not separate models.** Their cartridges run
   on the 6128+. The CPC+ analogue joystick inputs read as "nothing
   connected".
