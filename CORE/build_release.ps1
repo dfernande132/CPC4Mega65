@@ -16,8 +16,8 @@
 # se repite SOLO la implementacion con Performance_Explore (CORE\impl_only.tcl), que es como
 # salio el R6 de la 1.6. Con -NoRetry no se repite.
 #
-# Requisitos: Vivado 2022.2 (ruta en $env:CPC4MEGA65_VIVADO o la de por defecto), WSL con la
-# distro de $env:CPC4MEGA65_WSL_DISTRO (por defecto Ubuntu) y gcc dentro para bit2core.
+# Requisitos: Vivado 2022.2 (ruta en $env:CPC4MEGA65_VIVADO o la de por defecto) y bit2core.exe
+# de mega65-tools (ruta en $env:CPC4MEGA65_BIT2CORE o E:\QL_MEGA65\Mega65Tools\bit2core.exe).
 #
 # OJO: comprobar la primera vez que -CoreName coincide con lo que se usaba en bit2core_r6.txt
 # de BUILDS (el nombre sale en el menu de cores del MEGA65).
@@ -41,13 +41,9 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 
 $vivado = $env:CPC4MEGA65_VIVADO
 if (-not $vivado) { $vivado = 'C:\Xilinx\Vivado\2022.2\bin\vivado.bat' }
-$distro = $env:CPC4MEGA65_WSL_DISTRO
-if (-not $distro) { $distro = 'Ubuntu' }
-
-function To-Wsl([string] $p) {
-   $full = (Resolve-Path $p).Path
-   return '/mnt/' + $full.Substring(0, 1).ToLower() + ($full.Substring(2) -replace '\\', '/')
-}
+$bit2core = $env:CPC4MEGA65_BIT2CORE
+if (-not $bit2core) { $bit2core = 'E:\QL_MEGA65\Mega65Tools\bit2core.exe' }
+if (-not (Test-Path $bit2core)) { throw "CPC4MEGA65: no encuentro bit2core.exe en $bit2core" }
 
 $commit = (git -C $repo rev-parse --short HEAD).Trim()
 $dirty = (git -C $repo status --porcelain --untracked-files=no)
@@ -80,16 +76,18 @@ foreach ($board in $Boards) {
    Copy-Item (Join-Path $core "reports\$board\*") $rdst -Force
    $info += (Get-Content (Join-Path $rdst 'summary.txt') | ForEach-Object { "$board $_" })
 
-   # bit2core (M2M/QNICE/tools/bit2core.c, compilado en WSL si hace falta)
+   # bit2core.exe de mega65-tools (el de las releases 1.5/1.6). El de M2M/QNICE/tools/bit2core.c
+   # es antiguo: no admite bitstreams de mas de 4 MB (los nuestros son ~5,2 MB) y no escribe ni
+   # la placa ni el CRC32 en la cabecera. Version en la cabecera como en la 1.6: "v1.6 (M10004)".
    $top = if ($board -eq 'R3') { 'mega65_r3' } else { 'mega65_r6' }
+   $target = if ($board -eq 'R3') { 'mega65r3' } else { 'mega65r6' }
    $bit = Join-Path $core "CORE-$board.runs\impl_1\$top.bit"
    $cor = Join-Path $out "CPC4MEGA65-CoreCPC-$Version-${Build}_$($board.ToLower()).cor"
-   $src = To-Wsl (Join-Path $repo 'M2M\QNICE\tools\bit2core.c')
-   $bitw = To-Wsl $bit
-   $outw = To-Wsl $out
-   $corw = "$outw/" + (Split-Path $cor -Leaf)
-   wsl.exe -d $distro -- bash -c "set -e; [ -x /tmp/bit2core ] || gcc -O2 -o /tmp/bit2core '$src'; /tmp/bit2core '$bitw' '$CoreName' '$Version-$Build' '$corw'" |
+   # bit2core escribe avisos por stderr: con 'Stop' Windows PowerShell los convertiria en error.
+   $ErrorActionPreference = 'Continue'
+   & $bit2core $target $bit $CoreName "$Version ($Build)" $cor 2>&1 | ForEach-Object { "$_" } |
       Tee-Object -FilePath (Join-Path $out "bit2core_$($board.ToLower()).txt") | Out-Host
+   $ErrorActionPreference = 'Stop'
    if (-not (Test-Path $cor)) { throw "CPC4MEGA65: bit2core no ha generado $cor" }
 }
 
