@@ -106,7 +106,8 @@ constant SCR_WELCOME : string :=
    -- M10002 = el relleno de la cache del Dandanator ya no se cancela (cpc_cart.vhd).
    -- M10003 = Sonic: PAUSE de N lineas, opcodes DMA combinables, scroll vertical que avanza la fila.
    -- M10004 = release v1.6: menu "V1.6", build R6 reproducible desde el repo.
-   "Status: v1.6 (M10004)\n\n" &
+   -- v1.7: M11001 = arreglos de la auditoria de la 1.6 (A1, A2, A3, A4) y reestructuracion (R2, R4, R5, R9).
+   "Status: v1.7 (M11001)\n\n" &
 
    "Based on MiSTer-devel/Amstrad_MiSTer\n" &
    "Powered by MiSTer2MEGA65,\n" &
@@ -494,7 +495,7 @@ constant OPTM_ITEMS        : string :=
    " Audio improvements\n"  &    -- 67  <- C_MENU_IMPROVE_AUDIO
    "\n"                     &    -- 68
    " Close Menu\n"          &    -- 69
-   " CPC4MEGA65 V1.6\n";         -- 69
+   " CPC4MEGA65 V1.7\n";         -- 69
 
 -- define your own constants here and choose meaningful names
 -- make sure that your first group uses the value 1 (0 means "no menu item", such as text and line),
@@ -618,7 +619,7 @@ constant OPTM_GROUPS       : OPTM_GTYPE := ( OPTM_G_TEXT + OPTM_G_HEADLINE,     
                                              OPTM_G_LINE,                              -- 68 Line
 
                                              OPTM_G_CLOSE,                             -- 69 Close Menu
-                                             OPTM_G_TEXT                               -- 70 "CPC4MEGA65 V1.6"
+                                             OPTM_G_TEXT                               -- 70 "CPC4MEGA65 V1.7"
                                            );
 
 --------------------------------------------------------------------------------------------------------------------
