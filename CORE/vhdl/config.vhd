@@ -105,7 +105,8 @@ constant SCR_WELCOME : string :=
    -- v1.6: M10001 = ROMs del Dandanator (CPC Dandanator Mini, 512 KB).
    -- M10002 = el relleno de la cache del Dandanator ya no se cancela (cpc_cart.vhd).
    -- M10003 = Sonic: PAUSE de N lineas, opcodes DMA combinables, scroll vertical que avanza la fila.
-   "Status: v1.6 (M10003)\n\n" &
+   -- M10004 = release v1.6: menu "V1.6", build R6 reproducible desde el repo.
+   "Status: v1.6 (M10004)\n\n" &
 
    "Based on MiSTer-devel/Amstrad_MiSTer\n" &
    "Powered by MiSTer2MEGA65,\n" &
