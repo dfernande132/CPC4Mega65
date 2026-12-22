@@ -15,7 +15,7 @@
 -- va donde va y que se ha dejado fuera de M1 a proposito:
 --   - v1.7: COPY va en ALT, CLR en CLR HOME, f0 en F11 y el punto del keypad (f.) en F13.
 --     Las teclas = + * y libra del MEGA65 dan su simbolo (en el CPC son Shift + - ; : ^).
---     Shift + : ; dan [ ], MEGA + : ; dan { }, flecha izquierda da \ (Shift: `) y Shift +
+--     Shift + : ; dan [ ], MEGA + : ; dan { }, MEGA + / da \, MEGA + 7 da ` y Shift +
 --     flecha arriba da |. MEGA + RETURN es el Enter pequeno. Ya no queda ninguna tecla del
 --     CPC sin tecla en el MEGA65.
 --     f2/f4/f6/f8 son Shift + F1/F3/F5/F7 (v1.5).
@@ -176,14 +176,14 @@ begin
       --   = + * libra      -> Shift del CPC + (- ; : ^): el core anade el Shift.
       --   Shift + :  / ;   -> [ / ]  (como en el MEGA65): el core quita el Shift.
       --   MEGA + : / ;     -> { / }  (Shift del CPC + [ / ]).
-      --   flecha izquierda -> \ ; Shift + flecha izquierda -> ` (Shift + \ en el CPC).
+      --   MEGA + /         -> \ ;  MEGA + 7 -> ` (Shift + \ en el CPC; el 7 lleva el otro acento).
       --   Shift + flecha arriba -> | (Shift + @ en el CPC, que tambien sigue valiendo).
       -- Todo es combinacional sobre key_state: al soltar las teclas en cualquier orden no queda
       -- nada pulsado (tb_keyboard.vhd).
       v_mega    := key_state(m65_mega);
       v_sym     := key_state(m65_equal) or key_state(m65_plus) or key_state(m65_asterisk) or key_state(m65_gbp);
       v_unshift := v_shift and not v_mega and (key_state(m65_colon) or key_state(m65_semicolon));
-      v_addshift := v_sym or (v_mega and (key_state(m65_colon) or key_state(m65_semicolon)));
+      v_addshift := v_sym or (v_mega and (key_state(m65_colon) or key_state(m65_semicolon) or key_state(m65_7)));
 
       -- Fila 0
       key_matrix(0)  <= key_state(m65_up_crsr);    -- Up
@@ -217,7 +217,7 @@ begin
       -- v1.7 (M17003): [ ] y \ (antes sin tecla)
       key_matrix(17) <= (key_state(m65_colon)     and (v_shift or v_mega));  -- [ (Shift+: ; MEGA+: = {)
       key_matrix(19) <= (key_state(m65_semicolon) and (v_shift or v_mega));  -- ] (Shift+; ; MEGA+; = })
-      key_matrix(22) <= key_state(m65_arrow_left);                           -- \ (Shift: `)
+      key_matrix(22) <= v_mega and (key_state(m65_slash) or key_state(m65_7)); -- \ (MEGA+/) y ` (MEGA+7)
 
       -- Fila 3
       key_matrix(24) <= (key_state(m65_arrow_up) and not v_shift) or key_state(m65_gbp); -- ^ (libra: tecla propia)
@@ -226,7 +226,7 @@ begin
       key_matrix(27) <= key_state(m65_p);          -- P
       key_matrix(28) <= (key_state(m65_semicolon) and not v_shift and not v_mega) or key_state(m65_plus); -- ; (+: tecla propia)
       key_matrix(29) <= (key_state(m65_colon) and not v_shift and not v_mega) or key_state(m65_asterisk); -- : (*: tecla propia)
-      key_matrix(30) <= key_state(m65_slash);      -- /
+      key_matrix(30) <= key_state(m65_slash) and not v_mega; -- / (MEGA: \)
       key_matrix(31) <= key_state(m65_dot);        -- .
 
       -- Fila 4
@@ -241,7 +241,7 @@ begin
 
       -- Fila 5
       key_matrix(40) <= key_state(m65_8);
-      key_matrix(41) <= key_state(m65_7);
+      key_matrix(41) <= key_state(m65_7) and not v_mega;     -- 7 (MEGA: `)
       key_matrix(42) <= key_state(m65_u);
       key_matrix(43) <= key_state(m65_y);
       key_matrix(44) <= key_state(m65_h);

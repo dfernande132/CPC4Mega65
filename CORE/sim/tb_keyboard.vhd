@@ -26,6 +26,8 @@ architecture sim of tb_keyboard is
    constant K_MEGA   : integer := 61;
    constant K_A      : integer := 10;
    constant K_RETURN : integer := 1;
+   constant K_SLASH  : integer := 55;
+   constant K_7      : integer := 24;
    constant K_CTRL   : integer := 58;
 
    signal clk     : std_logic := '0';
@@ -123,10 +125,14 @@ begin
       key(K_MEGA, true); key(K_SEMI, true); expect("MEGA + ; (})", 2, 3, SR, SB);
       key(K_SEMI, false); key(K_MEGA, false); none("MEGA + ;");
 
-      -- flecha izquierda = \ ; con Shift = `
-      key(K_LEFT, true); expect("\", 2, 6, -1, 0); key(K_LEFT, false); none("\");
-      key(K_LSHIFT, true); key(K_LEFT, true); expect("Shift + flecha izq (`)", 2, 6, SR, SB);
-      key(K_LSHIFT, false); key(K_LEFT, false); none("Shift + flecha izq");
+      -- MEGA + / = \ ; MEGA + 7 = ` (Shift + \) ; la flecha izquierda queda libre
+      key(K_MEGA, true); key(K_SLASH, true); expect("MEGA + / (\)", 2, 6, -1, 0);
+      key(K_MEGA, false); expect("/ tras soltar MEGA", 3, 6, -1, 0);
+      key(K_SLASH, false); none("MEGA + /");
+      key(K_MEGA, true); key(K_7, true); expect("MEGA + 7 (`)", 2, 6, SR, SB);
+      key(K_7, false); key(K_MEGA, false); none("MEGA + 7");
+      key(K_7, true); expect("7", 5, 1, -1, 0); key(K_7, false); none("7");
+      key(K_LEFT, true); none("flecha izquierda libre"); key(K_LEFT, false);
 
       -- Shift + flecha arriba = | (Shift + @), sin ^
       key(K_LSHIFT, true); key(K_UP, true); expect("Shift + flecha arriba (|)", 3, 2, SR, SB);
