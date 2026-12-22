@@ -16,8 +16,9 @@
 --   - v1.7: COPY va en ALT, CLR en CLR HOME, f0 en F11 y el punto del keypad (f.) en F13.
 --     Las teclas = + * y libra del MEGA65 dan su simbolo (en el CPC son Shift + - ; : ^).
 --     Shift + : ; dan [ ], MEGA + : ; dan { }, flecha izquierda da \ (Shift: `) y Shift +
---     flecha arriba da |. Ya no queda ningun simbolo del CPC sin tecla.
---     f2/f4/f6/f8 son Shift + F1/F3/F5/F7 (v1.5). El Enter del keypad sigue sin mapear.
+--     flecha arriba da |. MEGA + RETURN es el Enter pequeno. Ya no queda ninguna tecla del
+--     CPC sin tecla en el MEGA65.
+--     f2/f4/f6/f8 son Shift + F1/F3/F5/F7 (v1.5).
 --   - la superposicion de joystick-como-teclado (filas Y=6/Y=9 en hid.sv) llega en Milestone 3,
 --     ver la seccion "Joystick" mas abajo.
 --
@@ -192,7 +193,8 @@ begin
       key_matrix(5)  <= key_state(m65_f3) and not v_shift;  -- F3
       key_matrix(4)  <= key_state(m65_f5) and v_shift;      -- F6 (Shift + F5)
       key_matrix(7)  <= key_state(m65_f13);        -- v1.7: f. del keypad (punto) en F13
-      -- bit 6 (Enter del keypad del CPC): sin mapear (el Return del MEGA65 es el Enter principal)
+      -- v1.7 (M17003): Enter pequeno (keypad) = MEGA + RETURN. CTRL + Enter pequeno = RUN"
+      key_matrix(6)  <= key_state(m65_return) and v_mega;
 
       -- Fila 1
       key_matrix(8)  <= key_state(m65_left_crsr);  -- Left
@@ -207,7 +209,7 @@ begin
       key_matrix(15) <= key_state(m65_f11);        -- f0
 
       -- Fila 2
-      key_matrix(18) <= key_state(m65_return);     -- Enter (principal)
+      key_matrix(18) <= key_state(m65_return) and not v_mega; -- Enter (principal)
       key_matrix(20) <= key_state(m65_f3) and v_shift;      -- F4 (Shift + F3)
       key_matrix(21) <= (v_shift and not v_fkey and not v_unshift) or v_addshift; -- Shift (ver arriba)
       key_matrix(23) <= key_state(m65_ctrl);       -- Ctrl

@@ -25,6 +25,8 @@ architecture sim of tb_keyboard is
    constant K_LEFT   : integer := 57;   -- flecha izquierda (simbolo)
    constant K_MEGA   : integer := 61;
    constant K_A      : integer := 10;
+   constant K_RETURN : integer := 1;
+   constant K_CTRL   : integer := 58;
 
    signal clk     : std_logic := '0';
    signal key_num : integer range 0 to 79 := 0;
@@ -135,6 +137,15 @@ begin
       key(K_A, true); key(K_EQUAL, true); expect("A + =", 8, 5, 3, 1, SR, SB);
       key(K_EQUAL, false); expect("A tras soltar =", 8, 5, -1, 0);
       key(K_A, false); none("A + =");
+
+      -- RETURN = Enter principal; MEGA + RETURN = Enter pequeno; CTRL + MEGA + RETURN (RUN")
+      key(K_RETURN, true); expect("RETURN", 2, 2, -1, 0); key(K_RETURN, false); none("RETURN");
+      key(K_MEGA, true); key(K_RETURN, true); expect("MEGA + RETURN (Enter pequeno)", 0, 6, -1, 0);
+      key(K_MEGA, false); expect("RETURN tras soltar MEGA", 2, 2, -1, 0);
+      key(K_RETURN, false); none("MEGA + RETURN");
+      key(K_CTRL, true); key(K_MEGA, true); key(K_RETURN, true);
+      expect("CTRL + MEGA + RETURN", 0, 6, 2, 7);
+      key(K_CTRL, false); key(K_RETURN, false); key(K_MEGA, false); none("CTRL + MEGA + RETURN");
 
       report "TB_KEYBOARD PASADO";
       done <= true;

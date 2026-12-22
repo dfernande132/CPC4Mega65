@@ -109,7 +109,7 @@ constant SCR_WELCOME : string :=
    -- v1.7: M17001 = arreglos de la auditoria de la 1.6 (A1, A2, A3, A4) y reestructuracion (R2, R4, R5, R9).
    -- M17002 = REPEAT del DMA del CPC+: N vueltas (probado en un CPC+ real).
    -- M17003 = teclado: = + * libra sin Shift, Shift+: ; = [ ], MEGA+: ; = { }, flecha izq = \ (Shift: `),
-   --          Shift + flecha arriba = |. Ningun simbolo del CPC queda sin tecla.
+   --          Shift + flecha arriba = |, MEGA + RETURN = Enter pequeno. Ninguna tecla del CPC sin tecla.
    "Status: v1.7 (M17003)\n\n" &
 
    "Based on MiSTer-devel/Amstrad_MiSTer\n" &
