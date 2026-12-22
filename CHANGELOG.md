@@ -1,6 +1,60 @@
 CPC4MEGA65 Changelog
 ====================
 
+Version 1.7 (build M17003)
+--------------------------
+
+**Fixes from a full code review of 1.6, the whole CPC keyboard, and one user's
+manual.** Tested on MEGA65 hardware; the DMA `REPEAT` count was measured on a
+real 6128 Plus. Both boards (R6 and R3) meet timing with Vivado's default
+strategy.
+
+### CPC+
+- DMA `REPEAT n` now runs its block n times, as on a real 6128 Plus (it ran n+1).
+- Sprite coordinates are signed: X has 10 bits and Y 9, so sprites can enter
+  from the left and top edges.
+- The ASIC register page stays open when the ASIC is locked again.
+- The ASIC unlock sequence detector is now the core's own VHDL
+  (`cpc_plus_unlock.vhd`).
+
+### Cartridges and Dandanator
+- CPC+ cartridges and Dandanator ROMs share one page cache (`page_cache.vhd`).
+  Pages past the end of a small file now repeat the file, as on the real
+  hardware: a 128 KB cartridge mirrors pages 0-7, and a small Dandanator ROM no
+  longer shows leftovers of the previous one.
+- While a cartridge or Dandanator ROM is loaded, loading an expansion ROM is
+  refused with "Unload the cartridge first". Before, it overwrote part of the
+  cache.
+
+### Tapes
+- `.CDT` files are limited to 3 MB, so a large tape can no longer overwrite the
+  cartridge and Dandanator data in HyperRAM.
+
+### Disk controller (u765)
+- Several status and result details of the uPD765 fixed: D0B/D1B until SENSE
+  INTERRUPT STATUS, EDSK sector sizes, the head bit with MT (multi-track) also for
+  images, the write buffer on reset.
+
+### Keyboard
+- `COPY` is on ALT and `CLR` on CLR HOME. `f0` is on F11 and `f.` on F13.
+- The MEGA65 `=`, `+`, `*` and `£` keys give their symbol directly. On the CPC they are
+  SHIFT with `-`, `;`, `:` and `^`, and those combinations still work.
+- SHIFT + `:` and `;` give `[` and `]`, MEGA + `:` and `;` give `{` and `}`, MEGA + `/`
+  gives `\`, MEGA + `7` gives `` ` `` and SHIFT + `↑` gives `|` (SHIFT + `@` still does too).
+  MEGA + RETURN is the small keypad Enter (CTRL + small Enter types `RUN"`).
+  Every CPC key and symbol can now be typed.
+
+### Documentation
+- One user's manual, `doc/GETTING-STARTED.md`, replaces the three guides
+  (`MANUAL-floppy.md` and `MANUAL-roms-tape-snapshots.md` are gone; their content is in it).
+
+### Build
+- `CORE/build_release.ps1` builds a release in one command, with timing,
+  utilization, CDC and methodology reports.
+- The OSD menu is checked against its heap and its `C_MENU_*` indexes before
+  each build (`heap_check.py`).
+- A full-system Verilator simulation is back in `CORE/sim/fullsys`.
+
 Version 1.6 (build M10004)
 --------------------------
 
@@ -198,7 +252,7 @@ the menu. Both boards meet timing (R6 and R3).
 - The real-time floppy drive of 1.2 is untouched: its reset, its controller and
   its menu entries work as before (the entries moved down two lines).
 
-See `doc/MANUAL-roms-tape-snapshots.md`.
+See the manual, `doc/GETTING-STARTED.md`.
 
 Version 1.2 (build M5105)
 -------------------------

@@ -4,9 +4,9 @@ Amstrad CPC for MEGA65 (CPC4MEGA65)
 A port of the **Amstrad CPC 6128, 664, 464 and 6128+** to the **MEGA65**, built on top of the
 [MiSTer2MEGA65](https://github.com/sy2002/MiSTer2MEGA65) (M2M) framework and based on the [MiSTer-devel/Amstrad_MiSTer](https://github.com/MiSTer-devel/Amstrad_MiSTer) core (`T80pa` Z80 CPU, `ga40010` gate array, `UM6845R` CRTC, `YM2149` PSG, `i8255` PPI, `u765` uPD765 floppy controller).
 
-**Current status: version 1.6, for MEGA65 R3 and R6.**
+**Current status: version 1.7, for MEGA65 R3 and R6.**
 
-With version 1.6 the core is a whole family of Amstrad machines, tested on
+With version 1.7 the core is a whole family of Amstrad machines, tested on
 real MEGA65 hardware:
 
 - **Four models**: CPC 6128, 664, 464 (with or without its disc interface)
@@ -22,6 +22,9 @@ real MEGA65 hardware:
 - **Expansion ROMs**: the OS and all 16 upper ROM banks, from the menu or at
   power-on.
 - **The MEGA65's own floppy drive as a real CPC drive.**
+- **Every CPC key on the MEGA65 keyboard**, including `COPY`, `CLR`, the
+  small keypad Enter and every symbol (``[ ] { } \ | ` ``), and a complete
+  user's manual.
 
 What makes this port unusual is that **the MEGA65's internal 3.5" floppy drive works as a real CPC
 drive**. Since version 1.2 it is a drive in the literal sense: the CPC's disk
@@ -38,24 +41,25 @@ to the MiSTer core, each with the reasoning behind it.
 Screenshots
 -----------
 
-Green Beret (Konami, 1986) on real MEGA65 hardware:
+All of these are photographs of the core running on a real MEGA65.
 
-![Green Beret on CPC4MEGA65](doc/demopics/cpc4mega65-0.jpeg)
+![A MEGA65 running CPC4MEGA65 1.7](doc/demopics/v17-mega65.jpg)
 
 | | |
 |---|---|
-| ![A real CPC disk catalogued from the MEGA65's internal drive](doc/demopics/cpc4mega65-1.jpeg) | ![CP/M Plus booted from a real disk](doc/demopics/cpc4mega65-2.jpeg) |
+| ![The core's menu](doc/demopics/v17-menu.jpg) | ![The Sword of Ianna](doc/demopics/v17-dandanator.jpg) |
+| The menu, opened with the **Help** key | The Sword of Ianna, a Dandanator ROM |
+| ![A real CPC disk catalogued from the MEGA65's internal drive](doc/demopics/v17-cat.jpg) | ![CP/M Plus](doc/demopics/v17-cpm.jpg) |
+| A real disk in the MEGA65's own 3.5" drive, written with `COPY IMAGE TO DISK` from the core's menu | CP/M Plus: `61K TPA, 2 disc drives` |
+| ![Mega Chase by @shad0wfax on the CPC 6128+](doc/demopics/cpc4mega65-3.jpg) | ![The start-up menu of the CPC 6128 Plus model](doc/demopics/v17-plus-menu.jpg) |
+| Mega Chase, a CPC+ game by @shad0wfax | The `CPC 6128 Plus` model with its system cartridge |
+| ![Green Beret](doc/demopics/cpc4mega65-0.jpeg) | ![Bruce Lee](doc/demopics/v17-game.jpg) |
+| Green Beret (Konami, 1986) | Bruce Lee, loaded from tape |
 
-On the left, the headline feature: a genuine CPC disk sitting in the MEGA65's
-own 3.5" drive, catalogued from BASIC - `Drive A: user 0`, two files, `161K
-free`. No `.DSK` file is involved. (The `Syntax error` lines above it are the
-`|` character being typed wrong; on a CPC it is SHIFT + @, which is exactly the
-sort of thing `GETTING-STARTED.md` exists to tell you.) On the right, CP/M Plus
-booting off a real disk - `61K TPA, 2 disc drives`.
+CPC Doctor, a diagnostic program, sees a 6128 with 128 KB. Its RAM, ROM,
+picture, sound and disk tests pass ("Superado"):
 
-Mega Chase, a CPC+ game by @shad0wfax, running on version 1.6:
-
-![Mega Chase by @shad0wfax on the CPC 6128+ model](doc/demopics/cpc4mega65-3.jpg)
+![CPC Doctor on the CPC 6128 model](doc/demopics/v17-cpcdoctor.jpg)
 
 Installation
 ------------
@@ -66,7 +70,7 @@ MEGA65's SD card.
 ### 1. Flash the core
 
 Download the [latest release](https://github.com/dfernande132/CPC4Mega65/releases/latest)
-and take the `.cor` for your board: `CPC4MEGA65-CoreCPC-v1.6_r6.cor` for a
+and take the `.cor` for your board: `CPC4MEGA65-CoreCPC-v1.7_r6.cor` for a
 MEGA65 R6 or `..._r3.cor` for an R3/R3A. Copy it to the SD card and flash it
 into a free core slot with the MEGA65's core menu (switch the MEGA65 on while
 holding **No Scroll**; the MEGA65 User's Guide describes the flashing steps).
@@ -101,45 +105,43 @@ everything it needs from there:
 - **`m2mcfg`** stores the menu settings. Without it the core works but forgets
   them at every power-off. Always use the one from the same release: its size
   changes with the menu, and a file of the wrong size is ignored (1.5 does not
-  use the file of 1.4; 1.6 uses the same file as 1.5).
+  use the file of 1.4; 1.6 and 1.7 use the same file as 1.5).
 
 ### 3. Your software
 
 `.DSK` disks, `.CDT` tapes, `.SNA` snapshots, `.CPR` cartridges, Dandanator
 ROMs and other `.ROM` files can be anywhere on the SD card. Open the menu
 with the **Help** key and choose `Drive A:`, `Tape:`, `Snapshot:`,
-`Cartridge:`, `Dandanator:` or the `ROMs` submenu. The [getting started guide](doc/GETTING-STARTED.md) explains the
+`Cartridge:`, `Dandanator:` or the `ROMs` submenu. The [manual](doc/GETTING-STARTED.md) explains the
 first commands.
 
 Documentation
 -------------
 
-Three guides come with the core. They live in `doc/` here, and are attached to
-the release as well so you can keep them next to the core on the SD card:
+The **[manual](doc/GETTING-STARTED.md)** starts from zero - it assumes you are
+arriving from a Commodore machine and says so out loud: how `CAT` is not `LOAD"$",8`, and where every CPC key and
+symbol is on the MEGA65 keyboard. **It is also where the download links are**:
+the ROM files the core will not boot without, the CPC+ system cartridge, and
+where to find `.DSK` images and the CP/M disks.
 
-- **[`doc/GETTING-STARTED.md`](doc/GETTING-STARTED.md)** - read this one first
-  if you have never used an Amstrad CPC. It assumes you are arriving from a
-  Commodore machine and says so out loud: how `CAT` is not `LOAD"$",8`, why the
-  closing quote nobody types is optional, and where the `|` character lives on
-  the MEGA65 keyboard (SHIFT + @) - which you need for every single disk
-  command. **It is also where the download links are**: the three ROM files the
-  core will not boot without, and where to find `.DSK` images and the CP/M
-  disks.
-- **[`doc/MANUAL-floppy.md`](doc/MANUAL-floppy.md)** - the manual for the real
-  floppy drive: which disks it will accept (720K DD), how to switch it on, what
-  the two menu actions do, and what the drive LED is telling you.
-- **[`doc/MANUAL-roms-tape-snapshots.md`](doc/MANUAL-roms-tape-snapshots.md)** -
-  expansion ROMs, `.CDT` tapes and `.SNA` snapshots (version 1.4), the 464
-  and 664 models and CPC+ cartridges (version 1.5), and Dandanator ROMs
-  (version 1.6).
+It then covers, one chapter each: disks and CP/M, tapes, snapshots, the five
+machine models, CPC+ cartridges, Dandanator ROMs, expansion ROMs, joysticks,
+the MEGA65's own floppy drive (which disks it accepts, formatting, copying a
+`.DSK` onto a real disk, and what the drive LED is telling you), picture and
+sound, and what to do when something goes wrong.
 
 Feature overview
 ----------------
 
 - **Machine**: Amstrad CPC 6128 (128 KB RAM), 664 or 464 (64 KB) or 6128+
-  from the `Model` submenu (1.5), PAL video, Locomotive-compatible
-  keyboard mapping on the MEGA65 keyboard, and joystick support with swappable
-  ports.
+  from the `Model` submenu (1.5), PAL video, and joystick support with
+  swappable ports.
+- **Keyboard**: the CPC keys sit where the MEGA65 prints them. Since 1.7 every
+  CPC key can be typed: `COPY` is ALT, `CLR` is CLR HOME, `f0` and `f.` are F11
+  and F13, MEGA + RETURN is the small keypad Enter, the `=` `+` `*` `£` keys
+  type their symbol directly, SHIFT + `:` `;` give `[` `]`, MEGA + `:` `;` give
+  `{` `}`, MEGA + `/` gives `\`, MEGA + `7` gives `` ` `` and SHIFT + `↑` gives
+  `|`. The full table is in the manual.
 - **ROMs (not included)**: the core loads three mandatory 16 KB files from
   `/cpc4mega65/` on the SD card - `os6128.rom`, `basic6128.rom` and
   `amsdos.rom` - and does not boot without them. They are Amstrad firmware and
@@ -148,17 +150,22 @@ Feature overview
 - **Expansion ROMs** (1.4): the OS and all 16 upper ROM banks can be loaded
   from the menu, and `rom01.rom` ... `rom15.rom` in `/cpc4mega65/` are loaded
   at power-on if present. Space on a menu line removes what was loaded; `OS`,
-  BASIC and AMSDOS then go back to the 6128 ROMs.
+  BASIC and AMSDOS then go back to the 6128 ROMs. While a CPC+ cartridge or a
+  Dandanator ROM is loaded the ROM banks are its cache, so loading an
+  expansion ROM is refused with "Unload the cartridge first" (1.7).
 - **Tapes and snapshots** (1.4): `.CDT` tapes play at real speed through the
   CPC's own loader (`|TAPE`, `RUN"`), and `.SNA` snapshots start instantly.
-  See [`doc/MANUAL-roms-tape-snapshots.md`](doc/MANUAL-roms-tape-snapshots.md).
+  Tapes can be up to 3 MB.
 - **CPC+ cartridges** (1.5): the `Cartridge` line loads a `.CPR` of up to
   768 KB and turns the machine into a 6128+, with the Plus ASIC's 4096-colour
   palette, hardware sprites, split screen, fine scrolling, programmable
   interrupts and DMA sound. With the system cartridge on the SD card as
   `/cpc4mega65/system_plus.cpr`, the `CPC 6128 Plus` model boots to the
   6128+ menu (BASIC 1.1 or Burnin' Rubber). Version 1.6 fixes the DMA and
-  vertical scroll details that Sonic the Hedgehog depends on.
+  vertical scroll details that Sonic the Hedgehog depends on; version 1.7
+  makes the DMA `REPEAT` count match a real 6128 Plus (measured on one), lets
+  sprites enter from the left and top edges, and makes a small cartridge repeat
+  itself past its end as the real hardware does.
 - **Dandanator ROMs** (1.6): the `Dandanator` line loads the ROM of a CPC
   Dandanator Mini (`.ROM` or `.BIN`, up to 512 KB), such as Los Amores de
   Brunilda or The Sword of Ianna. The CPC resets and starts the Dandanator
@@ -181,8 +188,9 @@ Each version adds to the previous one; nothing has been taken away. The
 
 | Version | Date | What it added |
 |---|---|---|
-| **1.6** | | Dandanator ROMs (CPC Dandanator Mini, up to 512 KB). CPC+ fixes for Sonic the Hedgehog: DMA `PAUSE`, combined DMA opcodes, vertical fine scroll. |
-| **1.5** | | Model selector: CPC 464, 464+DDI-1, 664, 6128 and 6128+. CPC+ cartridges up to 768 KB with the Plus ASIC. Second and third joystick buttons. |
+| **1.7** | 2026-12-XX | Fixes from a full code review: CPC+ DMA `REPEAT` (checked on a real 6128 Plus), sprite coordinates, ASIC page after locking, disk controller (u765) details, ROM loads refused while a cartridge is in use, tapes limited to 3 MB. Every CPC key on the MEGA65 keyboard. One user's manual. |
+| **1.6** | 2026-12-21 | Dandanator ROMs (CPC Dandanator Mini, up to 512 KB). CPC+ fixes for Sonic the Hedgehog: DMA `PAUSE`, combined DMA opcodes, vertical fine scroll. |
+| **1.5** | 2026-12-20 | Model selector: CPC 464, 464+DDI-1, 664, 6128 and 6128+. CPC+ cartridges up to 768 KB with the Plus ASIC. Second and third joystick buttons. |
 | **1.4** | 2026-12-15 | Expansion ROMs (OS and 16 upper banks, from the menu or at power-on), `.CDT` tapes at real speed, `.SNA` snapshots. |
 | **1.2** | 2026-12-12 | The internal floppy drive becomes a real-time CPC drive: each sector is read and written as the CPC asks for it, with no copy in memory. |
 | **1.0.1** | 2026-10-05 | Fix: the 6128 had 192 KB instead of 128 KB, which hung CPC diagnostic programs. |
@@ -343,21 +351,25 @@ same sources with different top-level entities and constraints. Both scripts
 find everything relative to their own location, so the repository can live in
 any folder. Clone it with its submodules (`git clone --recursive`).
 
-An implementation strategy can be passed as an argument. The R6 `.cor` of
-version 1.6 was built with Vivado's `Performance_Explore`, because with the
-default directives its timing fails by a few picoseconds:
+An implementation strategy can be passed as an argument
+(`-tclargs Performance_Explore`), and `CORE/impl_only.tcl` re-runs only the
+implementation of an existing synthesis with another strategy
+(`-tclargs Performance_Explore R6`). Version 1.7 meets timing on both boards
+with the default strategy; the R6 `.cor` of 1.6 needed `Performance_Explore`.
+The CHANGELOG says which strategy each released `.cor` used.
 
-```bash
-vivado -mode batch -source CORE/build_core.tcl -tclargs Performance_Explore
-```
-
-`CORE/impl_only.tcl` re-runs only the implementation of an existing synthesis
-with another strategy (`-tclargs Performance_Explore R6`). The CHANGELOG says
-which strategy each released `.cor` used.
+On Windows, `CORE/build_release.ps1 -Version v1.7 -Build M17003` does a whole
+release in one command: it builds both boards, retries with
+`Performance_Explore` if timing fails, converts the bitstreams with `bit2core`
+(the one from mega65-tools, path in `CPC4MEGA65_BIT2CORE`) and writes the
+`.cor` files, the timing, utilization, CDC and methodology reports, the logs and
+`SHA256SUMS` to `BUILDS/`. Each build also leaves its reports in
+`CORE/reports/<board>/`.
 
 On Windows, the QNICE firmware is assembled through WSL: the build expects an
 Ubuntu distribution with the QNICE toolchain built in
-`M2M/QNICE/assembler` (see `M2M/QNICE/tools/make-toolchain.sh`).
+`M2M/QNICE/assembler` (see `M2M/QNICE/tools/make-toolchain.sh`). The
+distribution can be chosen with `CPC4MEGA65_WSL_DISTRO`.
 
 The build script checks timing after implementation and **fails the build on
 negative slack**. Vivado will happily write a bitstream that does not meet
@@ -365,13 +377,24 @@ timing, but the resulting core fails erratically on real hardware.
 
 The QNICE Shell firmware is reassembled automatically at the start of synthesis
 (`CORE/m2m-rom/synth_pre.tcl`), which also regenerates the menu index constants
-from `CORE/vhdl/mega65.vhd`, so a menu change can never leave a stale index
-behind in the firmware. **The build stops if that reassembly did not actually
+from `CORE/vhdl/menu_pkg.vhd`, so a menu change can never leave a stale index
+behind in the firmware. Since 1.7 it also runs `CORE/m2m-rom/heap_check.py`,
+which stops the build if the menu no longer fits in the firmware's heap or if a
+`C_MENU_*` index no longer points at its own line of the menu. **The build stops if that reassembly did not actually
 happen** - it checks that the firmware image is newer than its sources, rather
 than trusting the exit code of the script that builds it. That matters more
 than it sounds: a stale firmware passes timing cleanly, because the contents of
 an initialised BRAM never touch the critical path, and the only symptom is menu
 lines that do somebody else's job.
+
+Simulation
+----------
+
+`CORE/sim/run_sim.sh` runs the GHDL test benches: expansion ROMs, CPC+ ASIC,
+cartridges, Dandanator, tapes, snapshots, the floppy controller and the
+keyboard map. `CORE/sim/fullsys/` is a Verilator simulation of the whole
+system (Z80, gate array, CRTC, cartridge and HyperRAM) that boots the 6128 to
+BASIC and loads a Dandanator test ROM; see its `README.md`.
 
 Credits
 -------
