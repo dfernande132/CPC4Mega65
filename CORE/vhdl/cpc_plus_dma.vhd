@@ -10,7 +10,7 @@
 -- Instrucciones (palabra en formato Z80, byte bajo primero):
 --   0RDD  LOAD   registro R del AY <- DD
 --   1NNN  PAUSE  N veces el preescalado (0 = NOP)
---   2NNN  REPEAT el bloque siguiente se repite N veces mas (marca el inicio del bucle)
+--   2NNN  REPEAT el bloque siguiente se ejecuta N veces en total, y una con N=0 (marca el inicio)
 --   4000  NOP;  bit 0 LOOP (vuelve al REPEAT si quedan vueltas), bit 4 INT (interrupcion del
 --         canal), bit 5 STOP (apaga el canal). Se pueden combinar.
 -- La escritura en el AY va directa a su registro (YM2149.sv, DMA_WE), sin tocar el registro que el
@@ -154,7 +154,14 @@ begin
                      end if;
                   end if;
                   if word(13) = '1' then                   -- REPEAT (despues: gana sobre LOOP)
-                     loop_cnt(ch) <= unsigned(word(11 downto 0));
+                     -- v1.7 (A2-01): N vueltas en total, LOOP salta N-1 veces; REPEAT 0 = 1 vuelta.
+                     -- Medido en un 6128 Plus real con dmatest.dsk (0,1,2,3,4 -> 1,1,2,3,4), igual
+                     -- que el fork de renaudguerin. Hasta la 1.6 eran N+1 (como Caprice32).
+                     if word(11 downto 0) = x"000" then
+                        loop_cnt(ch) <= (others => '0');
+                     else
+                        loop_cnt(ch) <= unsigned(word(11 downto 0)) - 1;
+                     end if;
                      loop_adr(ch) <= sar(ch);              -- ya apunta a la siguiente
                   end if;
                end if;

@@ -219,7 +219,7 @@ begin
       for l in 1 to 14 loop hs_t <= '1'; clks(30); hs_t <= '0'; clks(30); end loop;
       assert psg(8) = 16#0F# report "LOAD R8 no llega" severity failure;
       assert psg(0) = 16#11# report "LOAD R0 no llega" severity failure;
-      assert psg_writes = 4 report "REPEAT 2 deberia dar 3 LOAD R0: escrituras " & integer'image(psg_writes) severity failure;
+      assert psg_writes = 3 report "REPEAT 2 deberia dar 2 LOAD R0 (v1.7, A2-01): escrituras " & integer'image(psg_writes) severity failure;
       assert intr = '1' report "INT del DMA no salta" severity failure;
       peek(16#6C0F#, v);
       assert (v / 32) mod 2 = 1 report "DCSR bit 5 (canal 1) no marca" severity failure;
@@ -230,6 +230,20 @@ begin
       assert intr = '0' report "el reconocimiento no borra la del DMA" severity failure;
       peek(16#6C0F#, v); assert v < 128 report "DCSR bit 7 debe ir a 0 tras reconocer el DMA" severity failure;
       report "OK: DMA";
+
+      -- v1.7 (A2-01): REPEAT N da N vueltas y REPEAT 0 una, como el 6128 Plus real (dmatest.dsk:
+      -- 0,1,2,3,4 -> 1,1,2,3,4). Canal 0 en &0080: REPEAT n, LOAD R0=n, LOOP, STOP
+      for n in 0 to 4 loop
+         ram(16#40#) <= std_logic_vector(to_unsigned(16#2000# + n, 16));
+         ram(16#41#) <= std_logic_vector(to_unsigned(n, 16)); ram(16#42#) <= x"4001"; ram(16#43#) <= x"4020";
+         exp := std_logic_vector(to_unsigned(psg_writes, 12));
+         poke(16#6C00#, 16#80#); poke(16#6C01#, 0); poke(16#6C02#, 0); poke(16#6C0F#, 2#001#);
+         for l in 1 to 16 loop hs_t <= '1'; clks(30); hs_t <= '0'; clks(30); end loop;
+         peek(16#6C0F#, v); assert v mod 2 = 0 report "STOP no apaga el canal 0" severity failure;
+         assert psg_writes - to_integer(unsigned(exp)) = maximum(n, 1) report "REPEAT " & integer'image(n) &
+            " da " & integer'image(psg_writes - to_integer(unsigned(exp))) & " vueltas" severity failure;
+      end loop;
+      report "OK: REPEAT 0..4 = 1,1,2,3,4 vueltas";
 
       -- v1.7 (A2-05): volver a bloquear el ASIC (la secuencia sin el CD final) no cierra su pagina
       for i in 0 to 14 loop outp(16#BC00#, SEQ(i)); end loop;
