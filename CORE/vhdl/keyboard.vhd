@@ -15,8 +15,9 @@
 -- va donde va y que se ha dejado fuera de M1 a proposito:
 --   - v1.7: COPY va en ALT, CLR en CLR HOME, f0 en F11 y el punto del keypad (f.) en F13.
 --     Las teclas = + * y libra del MEGA65 dan su simbolo (en el CPC son Shift + - ; : ^).
+--     Shift + : ; dan [ ], MEGA + : ; dan { }, flecha izquierda da \ (Shift: `) y Shift +
+--     flecha arriba da |. Ya no queda ningun simbolo del CPC sin tecla.
 --     f2/f4/f6/f8 son Shift + F1/F3/F5/F7 (v1.5). El Enter del keypad sigue sin mapear.
---   - los simbolos [ ] \ no tienen tecla MEGA65 dedicada - sin mapear (perdida menor).
 --   - la superposicion de joystick-como-teclado (filas Y=6/Y=9 en hid.sv) llega en Milestone 3,
 --     ver la seccion "Joystick" mas abajo.
 --
@@ -161,7 +162,7 @@ begin
    -- porque ambos ocupan la misma posicion (fila 2, columna 5) en la matriz real del CPC.
    ---------------------------------------------------------------------------------------
    cpc_matrix : process (key_state)
-      variable v_shift, v_fkey, v_sym : std_logic;
+      variable v_shift, v_fkey, v_sym, v_mega, v_unshift, v_addshift : std_logic;
    begin
       key_matrix <= (others => '0');
 
@@ -170,10 +171,18 @@ begin
       -- falta para el menu del 6128+ (f1 = BASIC, f2 = Burnin' Rubber), que antes solo veia f1.
       v_shift := key_state(m65_left_shift) or key_state(m65_right_shift);
       v_fkey  := key_state(m65_f1) or key_state(m65_f3) or key_state(m65_f5) or key_state(m65_f7);
-      -- v1.7 (M17003): las teclas = + * y libra del MEGA65 dan su simbolo directamente. En el CPC
-      -- son Shift + - ; : ^, asi que pulsan esa tecla y el Shift del CPC a la vez. Shift + -,
-      -- Shift + ; ... siguen funcionando como en un CPC real.
-      v_sym   := key_state(m65_equal) or key_state(m65_plus) or key_state(m65_asterisk) or key_state(m65_gbp);
+      -- v1.7 (M17003): simbolos del CPC en las teclas del MEGA65 que los llevan impresos.
+      --   = + * libra      -> Shift del CPC + (- ; : ^): el core anade el Shift.
+      --   Shift + :  / ;   -> [ / ]  (como en el MEGA65): el core quita el Shift.
+      --   MEGA + : / ;     -> { / }  (Shift del CPC + [ / ]).
+      --   flecha izquierda -> \ ; Shift + flecha izquierda -> ` (Shift + \ en el CPC).
+      --   Shift + flecha arriba -> | (Shift + @ en el CPC, que tambien sigue valiendo).
+      -- Todo es combinacional sobre key_state: al soltar las teclas en cualquier orden no queda
+      -- nada pulsado (tb_keyboard.vhd).
+      v_mega    := key_state(m65_mega);
+      v_sym     := key_state(m65_equal) or key_state(m65_plus) or key_state(m65_asterisk) or key_state(m65_gbp);
+      v_unshift := v_shift and not v_mega and (key_state(m65_colon) or key_state(m65_semicolon));
+      v_addshift := v_sym or (v_mega and (key_state(m65_colon) or key_state(m65_semicolon)));
 
       -- Fila 0
       key_matrix(0)  <= key_state(m65_up_crsr);    -- Up
@@ -200,18 +209,21 @@ begin
       -- Fila 2
       key_matrix(18) <= key_state(m65_return);     -- Enter (principal)
       key_matrix(20) <= key_state(m65_f3) and v_shift;      -- F4 (Shift + F3)
-      key_matrix(21) <= (v_shift and not v_fkey) or v_sym; -- Shift (no con F1/F3/F5/F7; si con = + * libra)
+      key_matrix(21) <= (v_shift and not v_fkey and not v_unshift) or v_addshift; -- Shift (ver arriba)
       key_matrix(23) <= key_state(m65_ctrl);       -- Ctrl
       key_matrix(16) <= key_state(m65_clr_home);   -- v1.7 (A4-09): CLR en CLR HOME
-      -- bits 1/3/6 ([, ], \): simbolos sin tecla MEGA65 dedicada, sin mapear
+      -- v1.7 (M17003): [ ] y \ (antes sin tecla)
+      key_matrix(17) <= (key_state(m65_colon)     and (v_shift or v_mega));  -- [ (Shift+: ; MEGA+: = {)
+      key_matrix(19) <= (key_state(m65_semicolon) and (v_shift or v_mega));  -- ] (Shift+; ; MEGA+; = })
+      key_matrix(22) <= key_state(m65_arrow_left);                           -- \ (Shift: `)
 
       -- Fila 3
-      key_matrix(24) <= key_state(m65_arrow_up) or key_state(m65_gbp);    -- ^ (Shift: libra)
+      key_matrix(24) <= (key_state(m65_arrow_up) and not v_shift) or key_state(m65_gbp); -- ^ (libra: tecla propia)
       key_matrix(25) <= key_state(m65_minus) or key_state(m65_equal);     -- - (Shift: =)
-      key_matrix(26) <= key_state(m65_at);         -- @
+      key_matrix(26) <= key_state(m65_at) or (key_state(m65_arrow_up) and v_shift); -- @ (Shift: |)
       key_matrix(27) <= key_state(m65_p);          -- P
-      key_matrix(28) <= key_state(m65_semicolon) or key_state(m65_plus);  -- ; (Shift: +)
-      key_matrix(29) <= key_state(m65_colon) or key_state(m65_asterisk);  -- : (Shift: *)
+      key_matrix(28) <= (key_state(m65_semicolon) and not v_shift and not v_mega) or key_state(m65_plus); -- ; (+: tecla propia)
+      key_matrix(29) <= (key_state(m65_colon) and not v_shift and not v_mega) or key_state(m65_asterisk); -- : (*: tecla propia)
       key_matrix(30) <= key_state(m65_slash);      -- /
       key_matrix(31) <= key_state(m65_dot);        -- .
 
