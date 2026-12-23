@@ -188,7 +188,7 @@ Each version adds to the previous one; nothing has been taken away. The
 
 | Version | Date | What it added |
 |---|---|---|
-| **1.7** | 2026-12-XX | Fixes from a full code review: CPC+ DMA `REPEAT` (checked on a real 6128 Plus), sprite coordinates, ASIC page after locking, disk controller (u765) details, ROM loads refused while a cartridge is in use, tapes limited to 3 MB. Every CPC key on the MEGA65 keyboard. One user's manual. |
+| **1.7** | 2026-12-23 | Fixes from a full code review: CPC+ DMA `REPEAT` (checked on a real 6128 Plus), sprite coordinates, ASIC page after locking, disk controller (u765) details, ROM loads refused while a cartridge is in use, tapes limited to 3 MB. Every CPC key on the MEGA65 keyboard. One user's manual. |
 | **1.6** | 2026-12-21 | Dandanator ROMs (CPC Dandanator Mini, up to 512 KB). CPC+ fixes for Sonic the Hedgehog: DMA `PAUSE`, combined DMA opcodes, vertical fine scroll. |
 | **1.5** | 2026-12-20 | Model selector: CPC 464, 464+DDI-1, 664, 6128 and 6128+. CPC+ cartridges up to 768 KB with the Plus ASIC. Second and third joystick buttons. |
 | **1.4** | 2026-12-15 | Expansion ROMs (OS and 16 upper banks, from the menu or at power-on), `.CDT` tapes at real speed, `.SNA` snapshots. |
